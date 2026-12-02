@@ -1609,13 +1609,21 @@ def kitchen_edit_order(order_id):
                 name = str(entry.get("name") or "").strip()[:200]
                 if not qty.is_integer() or not 1 <= qty <= 500 or not name:
                     raise ValueError("item")
-                items.append({
-                    "index": int(entry.get("index")),
+                raw_index = entry.get("index")
+                item = {
+                    "index": None if raw_index is None else int(raw_index),   # None = item novo
                     "name": name,
                     "qty": int(qty),
                     "unit_price": _parse_money(entry.get("unit_price")),
-                })
-            if len({item["index"] for item in items}) != len(items):
+                }
+                if raw_index is None:
+                    pizza_count = int(entry.get("pizza_count") or 0)
+                    if not 0 <= pizza_count <= 20:
+                        raise ValueError("pizza_count")
+                    item["pizza_count"] = pizza_count
+                items.append(item)
+            indexes = [item["index"] for item in items if item["index"] is not None]
+            if len(set(indexes)) != len(indexes):
                 raise ValueError("itens repetidos")
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "Dados inválidos. Confira quantidades, preços e nomes."}), 400

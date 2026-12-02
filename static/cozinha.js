@@ -424,6 +424,69 @@ function recalcEditTotal(wrap) {
   wrap.querySelector(".ke-total").value = (sum + num(wrap.querySelector(".ke-fee"))).toFixed(2);
 }
 
+// Linha de item da edição. index === null = item novo (vindo da busca no cardápio).
+function editItemRowHTML(it, index) {
+  const attrs = index === null ? ` data-new="1" data-pizza="${Number(it.pizza_count) || 0}"` : ` data-index="${index}"`;
+  return `
+    <div class="k-edit-item"${attrs}>
+      <div class="field k-edit-name"><label>Item</label><input type="text" class="ke-name" maxlength="200" value="${escapeHTML(it.name)}"></div>
+      <div class="field"><label>Qtd</label><input type="number" class="ke-qty" min="1" step="1" inputmode="numeric" value="${escapeHTML(it.qty)}"></div>
+      <div class="field"><label>Preço un. (R$)</label><input type="number" class="ke-price" min="0" step="0.01" inputmode="decimal" value="${moneyInput(it.unit_price)}"></div>
+      <button type="button" class="delete-item-btn ke-remove">Remover</button>
+    </div>`;
+}
+
+// Cardápio público (/api/data), guardado 60 s só para a busca de itens.
+let menuCache = { at: 0, items: null };
+async function loadMenu() {
+  if (menuCache.items && Date.now() - menuCache.at < 60000) return menuCache.items;
+  const res = await fetch("/api/data", { cache: "no-store" });
+  const data = await res.json();
+  menuCache = { at: Date.now(), items: Array.isArray(data.items) ? data.items : [] };
+  return menuCache.items;
+}
+
+const normalizeText = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+async function renderMenuResults(wrap) {
+  const box = wrap.querySelector(".k-add-results");
+  let items;
+  try {
+    items = await loadMenu();
+  } catch (error) {
+    console.error(error);
+    box.innerHTML = `<p class="k-add-empty">Não foi possível carregar o cardápio</p>`;
+    return;
+  }
+  const query = normalizeText(wrap.querySelector(".ke-search").value.trim());
+  const found = items
+    .filter((it) => !query || normalizeText(it.name).includes(query))
+    .sort((a, b) => (a.available === false) - (b.available === false))
+    .slice(0, 30);
+  if (!found.length) { box.innerHTML = `<p class="k-add-empty">Nada encontrado no cardápio</p>`; return; }
+  box.innerHTML = found.map((it) => {
+    const out = it.available === false;
+    return `<button type="button" class="k-add-result${out ? " is-out" : ""}" data-id="${escapeHTML(it.id)}"${out ? " disabled" : ""}>
+      <span class="k-add-name">${escapeHTML(it.name)}</span>
+      <span class="k-add-price">${formatPrice(it.price)}</span>
+      <span class="k-add-badge">${out ? "Esgotado" : "Disponível"}</span>
+    </button>`;
+  }).join("");
+}
+
+function addMenuItem(wrap, menuItem) {
+  const row = document.createElement("div");
+  row.innerHTML = editItemRowHTML({
+    name: menuItem.name, qty: 1, unit_price: menuItem.price,
+    pizza_count: menuItem.category === "pizza" ? 1 : 0,
+  }, null);
+  const el = row.firstElementChild;
+  wrap.querySelector(".k-add").before(el);
+  recalcEditTotal(wrap);
+  el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  showToast(`${menuItem.name} adicionado`);
+}
+
 function buildEditForm(order) {
   const payments = PAYMENT_OPTIONS.includes(order.payment_method) || !order.payment_method
     ? [...PAYMENT_OPTIONS]
@@ -432,13 +495,7 @@ function buildEditForm(order) {
   const paymentOptions = payments.map((p) =>
     `<option value="${escapeHTML(p)}"${p === (order.payment_method || "") ? " selected" : ""}>${escapeHTML(p || "Não informado")}</option>`).join("");
 
-  const itemRows = (order.items || []).map((it, i) => `
-    <div class="k-edit-item" data-index="${i}">
-      <div class="field k-edit-name"><label>Item</label><input type="text" class="ke-name" maxlength="200" value="${escapeHTML(it.name)}"></div>
-      <div class="field"><label>Qtd</label><input type="number" class="ke-qty" min="1" step="1" inputmode="numeric" value="${escapeHTML(it.qty)}"></div>
-      <div class="field"><label>Preço un. (R$)</label><input type="number" class="ke-price" min="0" step="0.01" inputmode="decimal" value="${moneyInput(it.unit_price)}"></div>
-      <button type="button" class="delete-item-btn ke-remove">Remover</button>
-    </div>`).join("");
+  const itemRows = (order.items || []).map((it, i) => editItemRowHTML(it, i)).join("");
 
   const wrap = document.createElement("div");
   wrap.className = "k-edit";
@@ -453,6 +510,13 @@ function buildEditForm(order) {
     <div class="field ke-troco-field"${order.payment_method === "Dinheiro" ? "" : " hidden"}><label>Troco para (R$)</label><input type="number" class="ke-troco" min="0" step="0.01" inputmode="decimal" value="${moneyInput(order.troco_paid_with)}"></div>
     <div class="field"><label>Observações</label><textarea class="ke-notes" maxlength="500">${escapeHTML(order.notes)}</textarea></div>
     ${itemRows}
+    <div class="k-add">
+      <button type="button" class="item-toggle-all ke-add-open">➕ Adicionar item</button>
+      <div class="k-add-panel" hidden>
+        <input type="search" class="ke-search" placeholder="Buscar no cardápio…" autocomplete="off">
+        <div class="k-add-results"></div>
+      </div>
+    </div>
     <div class="field"><label>Total (R$)</label><input type="number" class="ke-total" min="0" step="0.01" inputmode="decimal" value="${moneyInput(order.total)}"><small>Soma dos itens + taxa, calculado sozinho. Pode ser alterado à mão.</small></div>
     <button type="button" class="item-toggle-all ke-recalc">↻ Recalcular total</button>
     <label class="k-edit-check"><input type="checkbox" class="ke-reprint"> Reimprimir ao salvar</label>
@@ -464,6 +528,7 @@ function buildEditForm(order) {
   wrap.addEventListener("input", (event) => {
     if (event.target.matches(".ke-qty, .ke-price, .ke-fee")) recalcEditTotal(wrap);
     else if (event.target.matches(".ke-total")) wrap.dataset.manualTotal = "1";
+    else if (event.target.matches(".ke-search")) renderMenuResults(wrap);
   });
   wrap.addEventListener("change", (event) => {
     if (event.target.matches(".ke-payment")) wrap.querySelector(".ke-troco-field").hidden = event.target.value !== "Dinheiro";
@@ -475,6 +540,13 @@ function buildEditForm(order) {
       if (wrap.querySelectorAll(".k-edit-item").length <= 1) { showToast("O pedido precisa ter pelo menos 1 item"); return; }
       btn.closest(".k-edit-item").remove();
       recalcEditTotal(wrap);
+    } else if (btn.matches(".ke-add-open")) {
+      const panel = wrap.querySelector(".k-add-panel");
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden) { renderMenuResults(wrap); wrap.querySelector(".ke-search").focus(); }
+    } else if (btn.matches(".k-add-result")) {
+      const menuItem = (menuCache.items || []).find((it) => String(it.id) === btn.dataset.id);
+      if (menuItem && menuItem.available !== false) addMenuItem(wrap, menuItem);
     } else if (btn.matches(".ke-recalc")) {
       delete wrap.dataset.manualTotal;
       recalcEditTotal(wrap);
@@ -497,7 +569,9 @@ async function saveEdit(id, wrap) {
     if (!name) { showToast("Todo item precisa de um nome"); return; }
     if (!Number.isInteger(qty) || qty < 1) { showToast("A quantidade precisa ser um número inteiro (mínimo 1)"); return; }
     if (!Number.isFinite(price) || price < 0) { showToast("Confira o preço dos itens"); return; }
-    items.push({ index: Number(row.dataset.index), name, qty, unit_price: price });
+    items.push(row.dataset.new
+      ? { index: null, name, qty, unit_price: price, pizza_count: Number(row.dataset.pizza) || 0 }
+      : { index: Number(row.dataset.index), name, qty, unit_price: price });
   }
   const total = parseNumber(q(".ke-total").value);
   if (!Number.isFinite(total) || total < 0) { showToast("Confira o total do pedido"); return; }

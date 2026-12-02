@@ -1071,7 +1071,8 @@ def update_order_fields(order_id, fields, items=None):
     UPDATE. `fields`: só colunas de _EDITABLE_ORDER_COLUMNS (já validadas pelo app).
     `items`: lista de {index, name, qty, unit_price}; cada item editado mantém as
     outras chaves do original (ex.: pizza_count) e é identificado pelo índice; os
-    índices que não vierem na lista são removidos. O troco é recalculado.
+    índices que não vierem na lista são removidos; item com index None é novo
+    (name, qty, unit_price, pizza_count). O troco é recalculado.
     Devolve o pedido atualizado, None se não pode mais ser editado; ValueError se
     algum índice de item é inválido."""
     values = {k: v for k, v in fields.items() if k in _EDITABLE_ORDER_COLUMNS}
@@ -1088,6 +1089,12 @@ def update_order_fields(order_id, fields, items=None):
             current = json.loads(row["items_json"])
             merged = []
             for edit in items:
+                if edit["index"] is None:   # item novo, adicionado na edição
+                    merged.append({
+                        "name": edit["name"], "qty": edit["qty"], "unit_price": edit["unit_price"],
+                        "pizza_count": edit.get("pizza_count", 0),
+                    })
+                    continue
                 if not 0 <= edit["index"] < len(current):
                     raise ValueError("índice de item inválido")
                 merged.append({**current[edit["index"]], "name": edit["name"], "qty": edit["qty"], "unit_price": edit["unit_price"]})
