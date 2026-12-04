@@ -874,21 +874,38 @@ def _pizza_price_for_size(pizza, size, sizes):
     return own + float(size.get("price") or 0) - float((base or {}).get("price") or 0)
 
 
+def _norm_line_name(text):
+    """Compara nomes sem ligar para espaços repetidos nem maiúsculas."""
+    return " ".join(str(text or "").split()).casefold()
+
+
 def price_line(entry, data):
     """Recalcula o preço UNITÁRIO de uma linha do carrinho pelo cardápio do
     banco, com a mesma fórmula de static/produto.js (item/tamanho/meia a
     meia/borda) e static/promocao.js (preço + extras dos sabores + bordas).
 
-    Devolve {"price": float|None, "issue": str|None, "hard": bool}.
-    - price None  -> não deu para calcular com certeza (issue explica): quem
-      chama deve usar o preço do navegador e logar, nunca rejeitar por isso.
+    Devolve {"price": float|None, "issue": str|None, "hard": bool,
+             "name": str|None, "pizza_count": int|None}.
+    - price None  -> não deu para calcular com certeza (issue explica). Em
+      modo observação quem chama usa o preço do navegador e loga; com
+      PRICE_ENFORCE=1 a linha é recusada.
     - hard=True   -> problema CERTO (produto/promoção não existe ou esgotado).
+    - name        -> nome da linha montado pelo servidor, no MESMO formato de
+      fullProductName() (produto.js) e chosenSlotNames() (promocao.js), que é
+      o que print_format.py sabe ler para o ticket.
     """
     def unsure(issue):
-        return {"price": None, "issue": issue, "hard": False}
+        return {"price": None, "issue": issue, "hard": False, "name": None, "pizza_count": None}
 
     def hard(issue):
-        return {"price": None, "issue": issue, "hard": True}
+        return {"price": None, "issue": issue, "hard": True, "name": None, "pizza_count": None}
+
+    def ok(price, name, pizza_count):
+        return {"price": round(price, 2), "issue": None, "hard": False, "name": name, "pizza_count": pizza_count}
+
+    def borda_suffix(borda_id):
+        borda = bordas.get(str(borda_id)) if borda_id not in (None, "") else None
+        return f" + Borda de {borda.get('name', '')}" if borda else ""
 
     kind = entry.get("type")
     sel = entry.get("sel")
@@ -915,15 +932,19 @@ def price_line(entry, data):
         if not isinstance(sel, dict):
             return unsure("no_sel")
         sizes = data.get("pizza_sizes") or []
+        base_name = str(item.get("name") or "")
+        size_part = ""
         if item.get("category") == "pizza" and sizes:
             size = next((s for s in sizes if str(s["id"]) == str(sel.get("size_id"))), None)
             if size is None:
                 return unsure("unknown_size")
+            size_part = f" ({size.get('name', '')} {size.get('cm', 0)}cm)"
             split_ids = sel.get("split_ids")
             if split_ids:
                 if not isinstance(split_ids, list) or not 2 <= len(split_ids) <= 3:
                     return unsure("bad_split")
                 prices = []
+                names = []
                 for fid in split_ids:
                     flavor = items_by_str.get(str(fid))
                     if flavor is None or flavor.get("category") != "pizza":
@@ -931,7 +952,15 @@ def price_line(entry, data):
                     if flavor.get("available") is False and int(flavor["id"]) != ref_id:
                         return hard("item_unavailable")
                     prices.append(_pizza_price_for_size(flavor, size, sizes))
+                    names.append(str(flavor.get("name") or ""))
                 price = max(prices)
+                unique_names = list(dict.fromkeys(names))
+                if len(unique_names) == 1:
+                    base_name = unique_names[0]
+                elif len(names) == 2:
+                    base_name = f"Meia {names[0]} / Meia {names[1]}"
+                else:
+                    base_name = " + ".join(f"1/3 {n}" for n in names)
             else:
                 price = _pizza_price_for_size(item, size, sizes)
         else:
@@ -939,7 +968,8 @@ def price_line(entry, data):
         extra = borda_price(sel.get("borda_id"))
         if extra is None:
             return unsure("unknown_borda")
-        return {"price": round(price + extra, 2), "issue": None, "hard": False}
+        name = f"{base_name}{size_part}{borda_suffix(sel.get('borda_id'))}"
+        return ok(price + extra, name, 1 if item.get("category") == "pizza" else 0)
 
     if kind == "promotion":
         promo = next((p for p in data.get("promotions", []) if int(p["id"]) == ref_id), None)
@@ -951,9 +981,11 @@ def price_line(entry, data):
         if len(sel["slots"]) != len(slots):
             return unsure("bad_sel")
         total = float(promo.get("price") or 0)
-        for chosen in sel["slots"]:
+        parts = []
+        for index, chosen in enumerate(sel["slots"]):
             if not isinstance(chosen, dict) or not isinstance(chosen.get("ids"), list) or not 1 <= len(chosen["ids"]) <= 2:
                 return unsure("bad_sel")
+            names = []
             for fid in chosen["ids"]:
                 flavor = items_by_str.get(str(fid))
                 if flavor is None:
@@ -961,11 +993,22 @@ def price_line(entry, data):
                 if flavor.get("available") is False:
                     return hard("item_unavailable")
                 total += float(flavor.get("promo_extra") or 0)
+                names.append(str(flavor.get("name") or ""))
             extra = borda_price(chosen.get("borda_id"))
             if extra is None:
                 return unsure("unknown_borda")
             total += extra
-        return {"price": round(total, 2), "issue": None, "hard": False}
+            text = names[0]
+            if len(names) == 2 and names[0] != names[1]:
+                text = f"Meia {names[0]} / Meia {names[1]}"
+            text += borda_suffix(chosen.get("borda_id"))
+            slot = slots[index] if isinstance(slots[index], dict) else {}
+            label = slot.get("label") or f"Escolha {index + 1}"
+            size_name = slot.get("size_name")
+            parts.append(f"{label}{f' ({size_name})' if size_name else ''}: {text}")
+        name = f"{promo.get('name', '')} ({' | '.join(parts)})"
+        pizza_count = sum(1 for s in slots if isinstance(s, dict) and s.get("category") == "pizza")
+        return ok(total, name, pizza_count)
 
     return unsure("no_type")
 
@@ -992,7 +1035,8 @@ def create_order():
     order_items = []
     total = 0.0
     min_check_subtotal = 0.0
-    n_ok = n_diff = n_unsure = 0
+    server_total = 0.0   # mesmo total, com o preço do servidor onde ele existe
+    n_ok = n_diff = n_unsure = n_name_diff = 0
     for entry in cart:
         if not isinstance(entry, dict):
             return jsonify({"ok": False, "error": "Item de pedido inválido."}), 400
@@ -1016,30 +1060,44 @@ def create_order():
                 or unit_price > MAX_UNIT_PRICE or pizza_count < 0 or pizza_count > 20):
             return jsonify({"ok": False, "error": "Item de pedido inválido."}), 400
 
-        # Preço calculado pelo servidor (ver price_line). Modo observação: o
-        # que vale continua sendo o preço do navegador; só logamos diferenças.
-        # Com PRICE_ENFORCE=1 vale o preço do servidor. Se não dá para calcular
-        # com certeza, NUNCA rejeitamos: usa o do navegador e loga.
+        # Preço e nome calculados pelo servidor (ver price_line).
+        # - Modo observação (padrão): vale o que o navegador mandou, mas o
+        #   pedido ganha um alerta (price_alert) que cozinha, entregador e
+        #   ticket mostram quando o preço ou o nome não conferem.
+        # - PRICE_ENFORCE=1: valem preço, nome e pizza_count do servidor, e
+        #   uma linha que o servidor não consegue calcular é RECUSADA (antes
+        #   passava com o preço do navegador, o que anulava a proteção).
+        name = str(entry.get("name") or "")[:200]
         priced = price_line(entry, data)
         if priced["price"] is None:
             n_unsure += 1
             app.logger.warning("PRICE_UNSURE issue=%s hard=%s type=%s id=%s client=%.2f sel=%s",
                                priced["issue"], priced["hard"], entry.get("type"), entry.get("id"),
                                unit_price, json.dumps(entry.get("sel"), ensure_ascii=False)[:300])
-            if priced["hard"] and enforce:
-                return jsonify({"ok": False, "error": "Um item do carrinho não está mais disponível. Atualize o cardápio."}), 409
-        elif abs(priced["price"] - unit_price) > 0.005:
-            n_diff += 1
-            app.logger.warning("PRICE_DIFF type=%s id=%s client=%.2f server=%.2f enforce=%s sel=%s",
-                               entry.get("type"), entry.get("id"), unit_price, priced["price"], enforce,
-                               json.dumps(entry.get("sel"), ensure_ascii=False)[:300])
+            if enforce:
+                if priced["hard"]:
+                    return jsonify({"ok": False, "error": "Um item do carrinho não está mais disponível. Atualize o cardápio."}), 409
+                return jsonify({"ok": False, "code": "price_unverified",
+                                "error": "Não conseguimos conferir um item do carrinho. Remova-o e escolha de novo pelo cardápio."}), 409
+        else:
+            if abs(priced["price"] - unit_price) > 0.005:
+                n_diff += 1
+                app.logger.warning("PRICE_DIFF type=%s id=%s client=%.2f server=%.2f enforce=%s sel=%s",
+                                   entry.get("type"), entry.get("id"), unit_price, priced["price"], enforce,
+                                   json.dumps(entry.get("sel"), ensure_ascii=False)[:300])
+            else:
+                n_ok += 1
+            if _norm_line_name(priced["name"]) != _norm_line_name(name):
+                n_name_diff += 1
+                app.logger.warning("NAME_DIFF type=%s id=%s enforce=%s client=%r server=%r",
+                                   entry.get("type"), entry.get("id"), enforce, name[:120], priced["name"][:120])
             if enforce:
                 unit_price = priced["price"]
-        else:
-            n_ok += 1
+                name = priced["name"][:200]
+                pizza_count = priced["pizza_count"]
         entry_server_price = priced["price"] if priced["price"] is not None else unit_price
+        server_total += entry_server_price * qty
 
-        name = str(entry.get("name") or "")[:200]
         order_items.append({"name": name, "qty": qty, "unit_price": round(unit_price, 2), "pizza_count": pizza_count})
         total += unit_price * qty
         # Subtotal pro pedido mínimo: usa o preço do servidor quando existe
@@ -1049,8 +1107,19 @@ def create_order():
     if not order_items:
         return jsonify({"ok": False, "error": "Carrinho vazio."}), 400
 
-    app.logger.warning("PRICE_CHECK mode=%s lines=%d ok=%d diff=%d unsure=%d",
-                       "enforce" if enforce else "observe", len(order_items), n_ok, n_diff, n_unsure)
+    app.logger.warning("PRICE_CHECK mode=%s lines=%d ok=%d diff=%d unsure=%d name_diff=%d",
+                       "enforce" if enforce else "observe", len(order_items), n_ok, n_diff, n_unsure, n_name_diff)
+
+    # Alerta para quem prepara, imprime e cobra (só faz sentido em modo
+    # observação: com PRICE_ENFORCE=1 o pedido já foi gravado com os valores
+    # do servidor). "diff" = o cardápio dá outro preço ou outro nome: conferir
+    # antes de preparar/cobrar. "unsure" = não deu para conferir sozinho.
+    price_alert = ""
+    if not enforce:
+        if n_diff or n_name_diff:
+            price_alert = "diff"
+        elif n_unsure:
+            price_alert = "unsure"
 
     # Pedido mínimo (só os itens; a taxa de entrega não conta).
     try:
@@ -1108,6 +1177,9 @@ def create_order():
         "troco_paid_with": troco_paid_with,
         "troco_amount": troco_amount,
         "delivery_fee": order_delivery_fee,
+        "price_alert": price_alert,
+        # Total pelo cardápio (com a mesma taxa de entrega), só quando há alerta.
+        "server_total": round(server_total + (order_delivery_fee or 0), 2) if price_alert else None,
         # Código secreto (impossível de adivinhar) para o cliente acompanhar
         # o pedido em /pedido/<código> sem precisar de login.
         "track_token": secrets.token_urlsafe(12),

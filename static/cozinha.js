@@ -190,11 +190,25 @@ function moreHTML(order) {
       <div class="k-more"${open ? "" : " hidden"}>${inner}</div>`;
 }
 
+/* Aviso quando o servidor não conseguiu confirmar o preço do pedido (o
+ * navegador do cliente mandou um preço ou nome diferente do cardápio). */
+function priceAlertHTML(order) {
+  if (order.price_alert === "diff") {
+    const menu = order.server_total != null ? ` Pelo cardápio: <strong>${formatPrice(order.server_total)}</strong>.` : "";
+    return `<p class="price-alert is-strong">⚠ Preço ou item não confere com o cardápio. Total do pedido: ${formatPrice(order.total)}.${menu} Confira antes de preparar.</p>`;
+  }
+  if (order.price_alert === "unsure") {
+    return `<p class="price-alert">Preço não conferido automaticamente. Confira os itens.</p>`;
+  }
+  return "";
+}
+
 function orderHTML(order) {
   const isOpen = openIds.has(order.id);
   const items = (order.items || []).map((it) =>
     `<li><strong>${escapeHTML(it.qty)}x</strong> ${escapeHTML(it.name)}</li>`).join("");
   const age = order.age_min == null ? "" : ` · há ${order.age_min} min`;
+  const alert = priceAlertHTML(order);
   const details = [
     order.is_delivery && order.address ? `<p><span>Endereço</span> ${escapeHTML(order.address)}</p>` : "",
     order.customer_phone ? `<p><span>Telefone</span> ${escapeHTML(order.customer_phone)}</p>` : "",
@@ -213,6 +227,7 @@ function orderHTML(order) {
       </span>
       <span class="k-chevron">▾</span>
     </button>
+    ${alert}
     ${stageBarHTML(order)}
     <div class="k-body">
       <ul class="k-items">${items}</ul>

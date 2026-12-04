@@ -2650,6 +2650,9 @@ main.wrap > .panel { scroll-margin-top: 64px; }
 .k-details p { margin: 4px 0; font-size: 14px; }
 .k-details p span { font-family: var(--font-mono); font-size: 11px; color: var(--ink-soft); text-transform: uppercase; margin-right: 6px; }
 .k-notes { color: var(--queijo); font-weight: 600; }
+/* Aviso de preço que não conferiu com o cardápio (cozinha e entregador). */
+.price-alert { margin: 8px 0; padding: 8px 10px; border-radius: 8px; font-size: 13px; border: 1px dashed var(--ink-soft); color: var(--ink-soft); }
+.price-alert.is-strong { border: 2px solid var(--tomato); color: var(--tomato); font-weight: 700; font-size: 14px; }
 .k-next { width: 100%; margin-top: 6px; font-size: 15px; padding: 14px; }
 .k-next:disabled { opacity: 0.6; cursor: wait; }
 .k-cancel { width: 100%; margin-top: 8px; font-size: 13px; padding: 10px; text-align: center; }

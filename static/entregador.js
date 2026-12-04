@@ -190,6 +190,13 @@ function paymentLine(order) {
   return `<p><span>Pagamento</span> ${label} · ${formatPrice(order.total)}</p>`;
 }
 
+/* O valor a cobrar pode estar errado: o preço do pedido não conferiu com o cardápio. */
+function priceAlertHTML(order) {
+  if (order.price_alert !== "diff") return "";
+  const menu = order.server_total != null ? ` Pelo cardápio: <strong>${formatPrice(order.server_total)}</strong>.` : "";
+  return `<p class="price-alert is-strong">⚠ Valor não confere com o cardápio.${menu} Confirme com a pizzaria antes de cobrar.</p>`;
+}
+
 /* Resumo do pedido para o cartão FECHADO: "🍕 N pizzas · M itens" (N = soma de
  * pizza_count × qty, M = soma das quantidades) e os nomes numa linha curta
  * (o CSS corta em 2 linhas). A lista completa só aparece ao expandir. */
@@ -238,6 +245,7 @@ function orderHTML(order) {
       <span class="k-chevron">▾</span>
     </button>
     <p class="d-address">📍 ${escapeHTML(order.address || "Endereço não informado")}</p>
+    ${priceAlertHTML(order)}
     <p class="d-summary">${summary.line}</p>
     ${summary.names ? `<p class="d-items-preview">${escapeHTML(summary.names)}</p>` : ""}
     ${mapsUrl ? `<a class="d-maps" href="${mapsUrl}" target="_blank" rel="noopener">🗺️ Abrir no Maps</a>` : ""}

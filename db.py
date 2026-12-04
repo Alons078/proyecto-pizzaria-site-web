@@ -281,6 +281,14 @@ def init_db():
     if "track_token" not in existing_order_columns:
         conn.execute("ALTER TABLE orders ADD COLUMN track_token TEXT")
         conn.commit()
+    # Alerta de preço (modo observação): só ACRESCENTA colunas; pedidos
+    # antigos ficam sem alerta ('' / NULL).
+    if "price_alert" not in existing_order_columns:
+        conn.execute("ALTER TABLE orders ADD COLUMN price_alert TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+    if "server_total" not in existing_order_columns:
+        conn.execute("ALTER TABLE orders ADD COLUMN server_total REAL")
+        conn.commit()
 
     # Disponibilidade (produto "esgotado"): coluna nova na tabela items,
     # para bancos criados antes desse recurso existir. Todo item antigo
@@ -910,8 +918,8 @@ def insert_order(order):
     try:
         cursor = conn.execute(
             """INSERT INTO orders
-            (created_at, customer_name, customer_phone, delivery_type, address, payment_method, notes, items_json, total, status, troco_paid_with, troco_amount, delivery_fee, stage, stage_updated_at, track_token)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?, ?, ?, 'confirmado', ?, ?)""",
+            (created_at, customer_name, customer_phone, delivery_type, address, payment_method, notes, items_json, total, status, troco_paid_with, troco_amount, delivery_fee, stage, stage_updated_at, track_token, price_alert, server_total)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?, ?, ?, 'confirmado', ?, ?, ?, ?)""",
             (
                 order.get("created_at"),
                 order.get("customer_name", ""),
@@ -927,6 +935,8 @@ def insert_order(order):
                 order.get("delivery_fee"),
                 order.get("created_at"),
                 order.get("track_token"),
+                order.get("price_alert") or "",
+                order.get("server_total"),
             ),
         )
         conn.commit()
@@ -957,6 +967,8 @@ def _order_row_to_dict(r):
         "delivery_fee": r["delivery_fee"],
         "stage": r["stage"],
         "stage_updated_at": r["stage_updated_at"],
+        "price_alert": r["price_alert"] if "price_alert" in r.keys() else "",
+        "server_total": r["server_total"] if "server_total" in r.keys() else None,
     }
 
 
