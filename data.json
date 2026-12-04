@@ -223,12 +223,12 @@
     {
       "id": 1,
       "name": "Turno 1 (18h-19h)",
-      "password": "turno1-troque-esta-senha"
+      "password": ""
     },
     {
       "id": 2,
       "name": "Turno 2 (19h-20h)",
-      "password": "turno2-troque-esta-senha"
+      "password": ""
     }
   ],
   "store": {
