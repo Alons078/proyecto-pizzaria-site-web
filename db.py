@@ -742,6 +742,11 @@ def save_menu_data(new_data, expected_revision=None):
         _snapshot_items(conn)
         store = new_data.get("store", {})
         hours = store.get("hours", {})
+        # O token da impressora só muda pelo botão "Gerar novo token"
+        # (set_print_agent_token). Salvar o cardápio mantém o atual: antes, uma
+        # aba velha do admin devolvia o token antigo e a impressora parava.
+        token_row = conn.execute("SELECT print_agent_token FROM store WHERE id = 1").fetchone()
+        current_token = token_row["print_agent_token"] if token_row else ""
         conn.execute(
             """INSERT OR REPLACE INTO store
             (id, name, logo, address, hours_open, hours_close, force_status, delivery_time, min_order, whatsapp_number, print_agent_token, bordas, pix_key, pix_name, pix_city)
@@ -756,7 +761,7 @@ def save_menu_data(new_data, expected_revision=None):
                 store.get("delivery_time", ""),
                 float(store.get("min_order", 0) or 0),
                 store.get("whatsapp_number", ""),
-                store.get("print_agent_token", ""),
+                current_token or "",
                 json.dumps(store.get("bordas") if isinstance(store.get("bordas"), list) else [], ensure_ascii=False),
                 store.get("pix_key", ""),
                 store.get("pix_name", ""),
