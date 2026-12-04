@@ -1272,6 +1272,8 @@ def meus_pedidos():
     return render_template("meus_pedidos.html")
 
 
+MY_ORDERS_MAX_HITS = 120   # por IP a cada 10 min (ver /api/meus-pedidos)
+
 CANCEL_TOO_LATE_MESSAGE = (
     "A cozinha já começou a preparar este pedido, então não dá mais para cancelar por aqui. "
     "Se precisar, fale com a pizzaria."
@@ -1294,7 +1296,9 @@ def customer_cancel_order(token):
 
 
 @app.route("/api/meus-pedidos", methods=["POST"])
-@rate_limit("my_orders", max_hits=20, window_seconds=600)
+# A página consulta a cada 10 s (60 vezes em 10 min, mais as consultas ao
+# voltar para a aba). Com o limite antigo (20) parava de atualizar em ~3 min.
+@rate_limit("my_orders", max_hits=MY_ORDERS_MAX_HITS, window_seconds=600)
 def my_orders():
     """'Meus pedidos': o navegador do cliente guarda os códigos dos pedidos
     que ele fez e manda a lista para cá. Não existe login de cliente — só
