@@ -224,7 +224,7 @@ def sync_store_session_now(store=None, force=False):
         _session_sync_state["last"] = t
     try:
         if store is None:
-            store = db.load_data()["store"]
+            store = db.load_data(include_sales=False)["store"]
         now = db.now_store()
         now_iso = now.isoformat(timespec="seconds")
         auto = store.get("force_status") is None
@@ -805,7 +805,9 @@ def acompanhar_pedido(token):
 
 @app.route("/produto/<int:item_id>")
 def produto(item_id):
-    data = db.load_data()
+    # include_sales=False: a página não usa as vendas, e lê-las a cada visita
+    # deixava o produto lento (195 ms com 20 mil vendas, contra 3 ms).
+    data = db.load_data(include_sales=False)
     item = next((i for i in data["items"] if int(i["id"]) == item_id), None)
     if not item:
         return redirect(url_for("cliente"))
@@ -814,7 +816,7 @@ def produto(item_id):
 
 @app.route("/promocao/<int:promo_id>")
 def promocao(promo_id):
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     promo = next((p for p in data["promotions"] if int(p["id"]) == promo_id), None)
     if not promo:
         return redirect(url_for("cliente"))
@@ -1866,7 +1868,7 @@ def _safe_shifts(shifts):
 @app.route("/api/admin/data", methods=["GET"])
 @require_admin
 def get_admin_data():
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     data["store"]["is_open"] = is_open_now(data["store"])
     sync_store_session_now(data["store"])
     # No devolver hashes ni contraseñas reales al navegador.
@@ -1972,7 +1974,7 @@ def update_data():
     # Contraseñas de turnos: se hashean antes de guardar.
     # Si el admin deja el campo vacío o con el marcador "__unchanged__",
     # se conserva el hash anterior (no se puede "ver" la contraseña).
-    existing_data = db.load_data()
+    existing_data = db.load_data(include_sales=False)
     existing_by_id = {str(s["id"]): s for s in existing_data.get("shifts", [])}
 
     for shift in new_data["shifts"]:
@@ -2212,7 +2214,7 @@ def employee_login():
     if _login_globally_blocked("employee"):
         return jsonify({"ok": False, "error": LOGIN_BLOCKED_MESSAGE}), 429
 
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     for shift in data["shifts"]:
         shift_password = str(shift.get("password") or "")
         if shift_password and check_shift_password(shift_password, password):
@@ -2237,7 +2239,7 @@ def employee_logout():
 def employee_session():
     if not _shift_session_valid():
         return jsonify({"ok": False})
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     return jsonify({
         "ok": True,
         "shift": {"id": session["shift_id"], "name": session.get("shift_name", "")},
@@ -2253,7 +2255,7 @@ def register_sale():
     if not isinstance(cart, list) or not cart:
         return jsonify({"ok": False, "error": "Adicione pelo menos um produto à venda."}), 400
 
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     items_by_id = {}
     for entry in data["items"]:
         try:
