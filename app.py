@@ -419,14 +419,39 @@ def _client_ip():
     return ip
 
 
+# Teto de chaves guardadas na memória. Cada IP diferente cria uma chave; sem
+# teto, uma enxurrada de IPs (ou de X-Forwarded-For inventados) enchia os
+# 512 MB do plano. Apagar uma chave só deixa o limite mais folgado para aquele
+# IP, nunca bloqueia ninguém por engano.
+RATE_MAX_KEYS = 20000
+RATE_CLEANUP_EVERY = 500
+_rate_max_window = [600]   # maior janela já usada (s): chave sem acesso há mais que isso é lixo
+
+
+def _rate_cleanup(now):
+    """Apaga as chaves sem acesso dentro da maior janela e, se ainda passar do
+    teto, as de acesso mais antigo. Chamar com _rate_lock já travado."""
+    cutoff = now - _rate_max_window[0]
+    for stale_key in [k for k, v in _rate_buckets.items() if not v or v[-1] < cutoff]:
+        del _rate_buckets[stale_key]
+    excess = len(_rate_buckets) - RATE_MAX_KEYS
+    if excess > 0:
+        # Abre folga de 10% para não limpar de novo a cada requisição.
+        oldest = sorted(_rate_buckets.items(), key=lambda kv: kv[1][-1])[: excess + RATE_MAX_KEYS // 10]
+        for stale_key, _ in oldest:
+            del _rate_buckets[stale_key]
+
+
 def _rate_limited(key, max_hits, window_seconds):
     """True se `key` já bateu `max_hits` vezes nos últimos `window_seconds`
-    segundos (e registra esta tentativa). Faz uma limpeza leve de vez em
-    quando para o dicionário não crescer pra sempre."""
+    segundos (e registra esta tentativa). De tempos em tempos (ou quando passa
+    do teto de chaves) apaga as chaves velhas, para a memória não crescer."""
     global _rate_hits_since_cleanup
     now = time.monotonic()
     cutoff = now - window_seconds
     with _rate_lock:
+        if window_seconds > _rate_max_window[0]:
+            _rate_max_window[0] = window_seconds
         hits = _rate_buckets.setdefault(key, [])
         while hits and hits[0] < cutoff:
             hits.pop(0)
@@ -435,10 +460,9 @@ def _rate_limited(key, max_hits, window_seconds):
         hits.append(now)
 
         _rate_hits_since_cleanup += 1
-        if _rate_hits_since_cleanup >= 500:
+        if _rate_hits_since_cleanup >= RATE_CLEANUP_EVERY or len(_rate_buckets) > RATE_MAX_KEYS:
             _rate_hits_since_cleanup = 0
-            for stale_key in [k for k, v in _rate_buckets.items() if not v]:
-                del _rate_buckets[stale_key]
+            _rate_cleanup(now)
     return False
 
 
