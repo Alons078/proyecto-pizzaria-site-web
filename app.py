@@ -484,6 +484,37 @@ def rate_limit(name, max_hits, window_seconds):
     return decorator
 
 
+# ---------- teto GLOBAL de senhas erradas (não depende do IP) ----------
+# O limite por IP acima não segura quem troca de IP a cada tentativa. Este
+# conta as senhas ERRADAS de cada tela de login, somando todos os IPs: passou
+# do teto, aquela tela recusa novas tentativas por alguns minutos. Quem já
+# está logado (cozinha, entregador, admin) não é afetado.
+STAFF_PASSWORD_MIN = 8            # mínimo para senhas novas de turno e do entregador
+LOGIN_GLOBAL_MAX_FAILS = 60       # senhas erradas somando todos os IPs...
+LOGIN_GLOBAL_WINDOW_S = 600       # ...em 10 minutos
+_login_failures = {}              # tela -> [momentos das senhas erradas]
+
+LOGIN_BLOCKED_MESSAGE = "Muitas senhas erradas nos últimos minutos. Espere uns minutos e tente de novo."
+
+
+def _login_globally_blocked(kind):
+    cutoff = time.monotonic() - LOGIN_GLOBAL_WINDOW_S
+    with _rate_lock:
+        fails = _login_failures.setdefault(kind, [])
+        while fails and fails[0] < cutoff:
+            fails.pop(0)
+        return len(fails) >= LOGIN_GLOBAL_MAX_FAILS
+
+
+def _record_login_failure(kind):
+    with _rate_lock:
+        fails = _login_failures.setdefault(kind, [])
+        fails.append(time.monotonic())
+        count = len(fails)
+    if count == LOGIN_GLOBAL_MAX_FAILS:
+        app.logger.warning("LOGIN_GLOBAL_BLOCK kind=%s fails=%d window_s=%d", kind, count, LOGIN_GLOBAL_WINDOW_S)
+
+
 # Teto geral e mais folgado pra qualquer rota /api/ que não tenha um limite
 # próprio (rede de segurança contra uma rota esquecida ser martelada). Os
 # números abaixo dão bastante folga pra uso normal: o polling mais rápido do
@@ -565,10 +596,13 @@ def admin_login():
 @app.route("/admin/login", methods=["POST"])
 @rate_limit("admin_login", max_hits=8, window_seconds=300)
 def admin_login_submit():
+    if _login_globally_blocked("admin"):
+        return render_template("admin_login.html", error=LOGIN_BLOCKED_MESSAGE), 429
     password = (request.form.get("password") or "").strip()
     if ADMIN_PASSWORD and password and hmac.compare_digest(password, ADMIN_PASSWORD):
         session["is_admin"] = True
         return redirect(url_for("admin"))
+    _record_login_failure("admin")
     return render_template("admin_login.html", error="Senha incorreta."), 401
 
 
@@ -597,10 +631,14 @@ def dev_login():
 @app.route("/dev/login", methods=["POST"])
 @rate_limit("dev_login", max_hits=8, window_seconds=300)
 def dev_login_submit():
+    if _login_globally_blocked("dev"):
+        return render_template("admin_login.html", error=LOGIN_BLOCKED_MESSAGE, login_title="Área do desenvolvedor",
+                               login_action="/dev/login", login_back="/admin", login_back_text="← ir para o painel"), 429
     password = (request.form.get("password") or "").strip()
     if DEV_PASSWORD and password and hmac.compare_digest(password, DEV_PASSWORD):
         session["is_dev"] = True
         return redirect(url_for("dev"))
+    _record_login_failure("dev")
     return render_template("admin_login.html", error="Senha incorreta.", login_title="Área do desenvolvedor",
                            login_action="/dev/login", login_back="/admin", login_back_text="← ir para o painel"), 401
 
@@ -1213,10 +1251,13 @@ def courier_login():
     password = str(body.get("password") or "").strip()
     if not password:
         return jsonify({"ok": False, "error": "Digite a senha do entregador."}), 400
+    if _login_globally_blocked("courier"):
+        return jsonify({"ok": False, "error": LOGIN_BLOCKED_MESSAGE}), 429
     stored = db.get_courier_password()
     if not stored:
         return jsonify({"ok": False, "error": "A senha do entregador ainda não foi definida. Peça ao administrador."}), 403
     if not check_shift_password(stored, password):
+        _record_login_failure("courier")
         return jsonify({"ok": False, "error": "Senha incorreta."}), 401
     session["courier_pw"] = _courier_fingerprint(stored)
     session.permanent = True  # o celular não deve pedir a senha de novo a cada vez que fechar o navegador
@@ -1822,6 +1863,8 @@ def update_data():
             else:
                 return jsonify({"ok": False, "error": f'O turno "{shift.get("name")}" precisa ter uma senha.'}), 400
         else:
+            if not _is_password_hash(password) and len(password) < STAFF_PASSWORD_MIN:
+                return jsonify({"ok": False, "error": f'A senha do turno "{shift.get("name")}" precisa ter pelo menos {STAFF_PASSWORD_MIN} caracteres.'}), 400
             shift["password"] = hash_shift_password(password)
 
     # Sem número de versão (tela velha guardada no navegador) ou com versão
@@ -1897,8 +1940,8 @@ def admin_set_courier_password():
     antiga é desconectado na próxima atualização da tela."""
     body = request.get_json(silent=True) or {}
     password = str(body.get("password") or "").strip()
-    if len(password) < 4:
-        return jsonify({"ok": False, "error": "A senha precisa ter pelo menos 4 caracteres."}), 400
+    if len(password) < STAFF_PASSWORD_MIN:
+        return jsonify({"ok": False, "error": f"A senha precisa ter pelo menos {STAFF_PASSWORD_MIN} caracteres."}), 400
     if len(password) > 64:
         return jsonify({"ok": False, "error": "Senha muito longa (máximo 64 caracteres)."}), 400
     db.set_courier_password(hash_shift_password(password))
@@ -2043,6 +2086,8 @@ def employee_login():
     password = str(body.get("password") or "").strip()
     if not password:
         return jsonify({"ok": False, "error": "Digite a senha do turno."}), 400
+    if _login_globally_blocked("employee"):
+        return jsonify({"ok": False, "error": LOGIN_BLOCKED_MESSAGE}), 429
 
     data = db.load_data()
     for shift in data["shifts"]:
@@ -2052,6 +2097,7 @@ def employee_login():
             session["shift_name"] = shift.get("name", "")
             return jsonify({"ok": True, "shift": {"id": shift["id"], "name": shift.get("name", "")}})
 
+    _record_login_failure("employee")
     return jsonify({"ok": False, "error": "Senha incorreta."}), 401
 
 

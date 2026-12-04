@@ -2073,7 +2073,7 @@ async function loadCourierStatus() {
 document.getElementById("courier-password-save-btn").addEventListener("click", async () => {
   const input = document.getElementById("courier-password");
   const password = input.value.trim();
-  if (password.length < 4) { showToast("A senha precisa ter pelo menos 4 caracteres"); return; }
+  if (password.length < 8) { showToast("A senha precisa ter pelo menos 8 caracteres"); return; }
   try {
     const res = await fetch("/api/admin/entregador/senha", {
       method: "POST",
