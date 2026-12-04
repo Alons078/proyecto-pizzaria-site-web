@@ -1652,6 +1652,37 @@ def get_meta(key):
         conn.close()
 
 
+def bump_meta_counter(key):
+    """Soma 1 num contador guardado em meta (cria com 1) e devolve o novo valor."""
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        try:
+            value = int(row["value"]) + 1 if row else 1
+        except (TypeError, ValueError):
+            value = 1
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, str(value)))
+        conn.commit()
+        return value
+    finally:
+        conn.close()
+
+
+def get_shift_password(shift_id):
+    """Hash da senha de um turno, ou None se o turno não existe mais."""
+    try:
+        shift_id = int(shift_id)
+    except (TypeError, ValueError):
+        return None
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT password FROM shifts WHERE id = ?", (shift_id,)).fetchone()
+        return row["password"] if row and row["password"] else None
+    finally:
+        conn.close()
+
+
 def set_meta_if_absent(key, value):
     """Grava só se ainda não existir e devolve o valor que ficou (evita duas
     requisições simultâneas gerarem chaves diferentes)."""

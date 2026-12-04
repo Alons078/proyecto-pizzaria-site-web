@@ -261,10 +261,40 @@ def _night_window():
     return start, end
 
 
+# Sessão do admin: dura no máximo 12 h e "Sair" encerra a sessão em TODOS os
+# aparelhos (o número de versão guardado no banco muda e as cookies antigas,
+# mesmo copiadas, deixam de valer).
+ADMIN_SESSION_MAX_S = 12 * 3600
+ADMIN_SESSION_VERSION_KEY = "admin_session_version"
+
+
+def _admin_session_version():
+    return db.get_meta(ADMIN_SESSION_VERSION_KEY) or "0"
+
+
+def _start_admin_session():
+    session["is_admin"] = True
+    session["admin_v"] = _admin_session_version()
+    session["admin_at"] = int(time.time())
+
+
+def _is_admin():
+    if not session.get("is_admin"):
+        return False
+    try:
+        age = time.time() - int(session.get("admin_at") or 0)
+    except (TypeError, ValueError):
+        return False
+    if age > ADMIN_SESSION_MAX_S or session.get("admin_v") != _admin_session_version():
+        session.pop("is_admin", None)
+        return False
+    return True
+
+
 def require_admin(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not session.get("is_admin"):
+        if not _is_admin():
             if request.path.startswith("/api/"):
                 return jsonify({"ok": False, "error": "Sessão de administrador expirada. Entre novamente."}), 401
             return redirect(url_for("admin_login"))
@@ -302,10 +332,26 @@ def require_kitchen(view):
     de um turno (a mesma que os funcionários já usam em /funcionarios)."""
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not (session.get("is_admin") or session.get("shift_id")):
+        if not (_shift_session_valid() or _is_admin()):
             return jsonify({"ok": False, "error": "Entre com a senha do turno para ver os pedidos."}), 401
         return view(*args, **kwargs)
     return wrapped
+
+
+def _shift_session_valid():
+    """Sessão de turno vale enquanto o turno existir com a MESMA senha de
+    quando a pessoa entrou (igual ao entregador). Apagar o turno ou trocar a
+    senha dele em /admin desconecta quem estava dentro."""
+    shift_id = session.get("shift_id")
+    if not shift_id:
+        return False
+    stored = db.get_shift_password(shift_id)
+    if not stored or session.get("shift_pw") != _courier_fingerprint(stored):
+        session.pop("shift_id", None)
+        session.pop("shift_name", None)
+        session.pop("shift_pw", None)
+        return False
+    return True
 
 
 def _courier_fingerprint(stored_hash):
@@ -320,7 +366,7 @@ def require_courier(view):
     de turno NÃO serve aqui, e a do entregador NÃO serve nas outras telas."""
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if session.get("is_admin"):
+        if _is_admin():
             return view(*args, **kwargs)
         stored = db.get_courier_password()
         if not stored or session.get("courier_pw") != _courier_fingerprint(stored):
@@ -332,7 +378,7 @@ def require_courier(view):
 def require_employee(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not session.get("shift_id"):
+        if not _shift_session_valid():
             return jsonify({"ok": False, "error": "Sessão do turno expirada. Entre novamente com a senha do turno."}), 401
         return view(*args, **kwargs)
     return wrapped
@@ -588,7 +634,7 @@ def cliente():
 
 @app.route("/admin/login", methods=["GET"])
 def admin_login():
-    if session.get("is_admin"):
+    if _is_admin():
         return redirect(url_for("admin"))
     return render_template("admin_login.html", error=None)
 
@@ -600,7 +646,7 @@ def admin_login_submit():
         return render_template("admin_login.html", error=LOGIN_BLOCKED_MESSAGE), 429
     password = (request.form.get("password") or "").strip()
     if ADMIN_PASSWORD and password and hmac.compare_digest(password, ADMIN_PASSWORD):
-        session["is_admin"] = True
+        _start_admin_session()
         return redirect(url_for("admin"))
     _record_login_failure("admin")
     return render_template("admin_login.html", error="Senha incorreta."), 401
@@ -608,7 +654,12 @@ def admin_login_submit():
 
 @app.route("/admin/logout", methods=["POST"])
 def admin_logout():
+    # Só quem está mesmo logado pode encerrar as sessões dos outros aparelhos.
+    if _is_admin():
+        db.bump_meta_counter(ADMIN_SESSION_VERSION_KEY)
     session.pop("is_admin", None)
+    session.pop("admin_v", None)
+    session.pop("admin_at", None)
     return redirect(url_for("admin_login"))
 
 
@@ -2167,6 +2218,7 @@ def employee_login():
         if shift_password and check_shift_password(shift_password, password):
             session["shift_id"] = shift["id"]
             session["shift_name"] = shift.get("name", "")
+            session["shift_pw"] = _courier_fingerprint(shift_password)
             return jsonify({"ok": True, "shift": {"id": shift["id"], "name": shift.get("name", "")}})
 
     _record_login_failure("employee")
@@ -2177,12 +2229,13 @@ def employee_login():
 def employee_logout():
     session.pop("shift_id", None)
     session.pop("shift_name", None)
+    session.pop("shift_pw", None)
     return jsonify({"ok": True})
 
 
 @app.route("/api/employee/session", methods=["GET"])
 def employee_session():
-    if not session.get("shift_id"):
+    if not _shift_session_valid():
         return jsonify({"ok": False})
     data = db.load_data()
     return jsonify({
