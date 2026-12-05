@@ -2090,23 +2090,35 @@ document.getElementById("courier-password-save-btn").addEventListener("click", a
   }
 });
 
-/* Novidades do desenvolvedor: aparecem ao entrar, só as que o admin ainda não leu. */
+/* Novidades do desenvolvedor: aparecem sempre que o admin entra (1 vez por
+ * login), até ele clicar em "Não mostrar novamente" naquele aviso. */
+const NV_SHOWN_KEY = "rey-nv-shown";
 async function showDevNotices() {
+  try {
+    if (sessionStorage.getItem(NV_SHOWN_KEY)) return;
+  } catch (_) { /* sem storage: mostra sempre */ }
   try {
     const res = await fetch("/api/admin/novedades", { cache: "no-cache" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok || !data.notices.length) return;
-    ReyNovidades.show(data.notices, (ids) => {
-      fetch("/api/admin/novedades/vistas", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids }),
-      }).catch((error) => console.error(error));
+    try { sessionStorage.setItem(NV_SHOWN_KEY, "1"); } catch (_) {}
+    ReyNovidades.show(data.notices, null, {
+      onDismiss: (id) => {
+        fetch("/api/admin/novedades/vistas", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: [id] }),
+        }).catch((error) => console.error(error));
+      },
     });
   } catch (error) {
     console.error(error);
   }
 }
+// Ao sair, a próxima entrada mostra os avisos de novo.
+document.querySelector('form[action="/admin/logout"]')?.addEventListener("submit", () => {
+  try { sessionStorage.removeItem(NV_SHOWN_KEY); } catch (_) {}
+});
 
 /* Barra de atalhos fixa no topo: pula direto para qualquer seção (abrindo
  * ela se estiver fechada), sem precisar rolar a página inteira. */

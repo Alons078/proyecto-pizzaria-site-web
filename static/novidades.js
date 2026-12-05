@@ -2,13 +2,15 @@
  * Stickers à esquerda (o personagem muda de pose sozinho e a cada "Próximo") e
  * o texto à direita. Usada em /admin (avisos novos) e em /dev (pré-visualização).
  *
- * ReyNovidades.show(avisos, aoFechar): avisos = [{id, title, text}];
- * aoFechar(ids) recebe os ids já lidos (do primeiro até o último que apareceu). */
+ * ReyNovidades.show(avisos, aoFechar, opcoes): avisos = [{id, title, text}];
+ * aoFechar(ids) recebe os ids já lidos (do primeiro até o último que apareceu).
+ * opcoes.onDismiss(id): se existir, mostra "Não mostrar novamente" em cada aviso. */
 const ReyNovidades = (() => {
   const POSES = [1, 2, 3, 4, 5, 6, 7].map((n) => `/static/stickers/rei-pose-${n}.webp`);
   const LOGO = "/static/stickers/rei-logo.webp";
 
-  function show(notices, onClose) {
+  function show(notices, onClose, options = {}) {
+    notices = [...notices];
     if (!notices.length) return;
     const opener = document.activeElement;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -28,6 +30,7 @@ const ReyNovidades = (() => {
           <p class="nv-text"></p>
           <div class="nv-dots" aria-hidden="true"></div>
           <div class="nv-actions">
+            <button type="button" class="nv-dismiss" hidden>Não mostrar novamente</button>
             <button type="button" class="nv-back">← Voltar</button>
             <button type="button" class="nv-next"></button>
           </div>
@@ -62,6 +65,7 @@ const ReyNovidades = (() => {
       text.textContent = notice.text;
       text.scrollTop = 0;
       $(".nv-back").hidden = index === 0;
+      $(".nv-dismiss").hidden = !options.onDismiss;
       $(".nv-next").textContent = last ? "Entendi" : "Próximo →";
       $(".nv-dots").innerHTML = notices.length > 1
         ? notices.map((_, i) => `<span class="${i === index ? "is-on" : ""}"></span>`).join("")
@@ -102,6 +106,14 @@ const ReyNovidades = (() => {
       if (index === notices.length - 1) close(); else go(1);
     });
     $(".nv-back").addEventListener("click", () => go(-1));
+    $(".nv-dismiss").addEventListener("click", () => {
+      options.onDismiss(notices[index].id);
+      notices.splice(index, 1);
+      if (!notices.length) { close(); return; }
+      index = Math.min(index, notices.length - 1);
+      reached = Math.min(Math.max(reached - 1, index), notices.length - 1);
+      render();
+    });
     $(".nv-close").addEventListener("click", close);
     document.addEventListener("keydown", onKey);
 

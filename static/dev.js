@@ -56,7 +56,7 @@ function renderList() {
     main.className = "dev-notice-main";
     const meta = document.createElement("p");
     meta.className = "dev-notice-meta";
-    meta.textContent = `#${i + 1} · ${n.active ? "activo" : "inactivo"} · ${n.seen ? "leído por el admin" : "sin leer"}`;
+    meta.textContent = `#${i + 1} · ${n.active ? "activo" : "inactivo"} · ${n.seen ? "ocultado por el admin (no volver a mostrar)" : "se muestra en cada inicio de sesión"}`;
     main.appendChild(meta);
     if (n.title) {
       const title = document.createElement("p");
@@ -158,7 +158,7 @@ $("dev-preview-btn").addEventListener("click", () => {
 $("dev-resend-btn").addEventListener("click", async () => {
   try {
     await api("/api/dev/novedades/reenviar", {});
-    showToast("Listo: el admin los verá al entrar");
+    showToast("Listo: el admin los verá de nuevo al entrar");
     await load();
   } catch (error) {
     showToast(error.message);

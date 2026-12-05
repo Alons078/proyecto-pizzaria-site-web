@@ -18,7 +18,7 @@ O arquivo do banco (pizzaria.db) fica na mesma pasta do projeto.
 import sqlite3
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 FUSO_LOJA = ZoneInfo("America/Sao_Paulo")
@@ -1008,6 +1008,20 @@ def list_kitchen_orders():
     try:
         rows = conn.execute(
             "SELECT * FROM orders WHERE stage NOT IN ('entregue', 'cancelado') ORDER BY id ASC"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_order_row_to_dict(r) for r in rows]
+
+
+def list_recent_cancelled_orders(minutes=15, limit=20):
+    """Pedidos cancelados nos últimos minutos (aviso grande na cozinha)."""
+    since = (now_store() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM orders WHERE stage = 'cancelado' AND stage_updated_at >= ? ORDER BY id DESC LIMIT ?",
+            (since, limit),
         ).fetchall()
     finally:
         conn.close()

@@ -3595,3 +3595,58 @@ body.nv-open { overflow: hidden; }
 .dev-notice-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .dev-notice-actions button { font-family: var(--font-mono); font-size: 12px; padding: 7px 11px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--paper-warm); color: var(--ink); cursor: pointer; }
 .dev-notice-actions button:hover { border-color: var(--ember); }
+
+/* ---------- Cozinha: aviso grande de pedido cancelado ---------- */
+.kc-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(60, 0, 0, 0.82);
+  animation: kc-flash 0.9s ease-in-out 3;
+}
+.kc-card {
+  width: min(720px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 28px 28px 24px;
+  border: 4px solid var(--tomato);
+  border-radius: 20px;
+  background: var(--paper-warm);
+  color: var(--ink);
+  font-family: var(--font-body);
+  box-shadow: 0 0 60px rgba(255, 90, 95, 0.55);
+  animation: kc-pop 0.3s ease-out;
+}
+.kc-eyebrow { margin: 0; font-size: clamp(26px, 5vw, 44px); font-weight: 800; color: var(--tomato); letter-spacing: 1px; }
+.kc-title { margin: 8px 0 4px; font-family: var(--font-display); font-size: clamp(28px, 5vw, 46px); line-height: 1.1; }
+.kc-type { margin: 0 0 12px; font-size: 20px; color: var(--ink-soft); }
+.kc-warn { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: var(--tomato); color: #1a0505; font-size: 22px; font-weight: 800; text-align: center; }
+.kc-items { margin: 0 0 14px; padding-left: 22px; font-size: 22px; line-height: 1.45; }
+.kc-line { margin: 6px 0; font-size: 18px; }
+.kc-line span { display: inline-block; min-width: 120px; color: var(--ink-soft); }
+.kc-more { margin: 10px 0 0; font-size: 16px; color: var(--queijo); }
+.kc-ok {
+  width: 100%;
+  min-height: 60px;
+  margin-top: 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tomato);
+  color: #1a0505;
+  font-family: var(--font-body);
+  font-size: 22px;
+  font-weight: 800;
+  cursor: pointer;
+}
+@keyframes kc-flash { 0%, 100% { background: rgba(60, 0, 0, 0.82); } 50% { background: rgba(200, 20, 30, 0.85); } }
+@keyframes kc-pop { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .kc-overlay, .kc-card { animation: none; } }
+
+/* Novidades: botão "Não mostrar novamente" */
+.nv-actions { flex-wrap: wrap; }
+.nv-dismiss { margin-right: auto; border: 0; background: transparent; color: var(--ink-soft); text-decoration: underline; }
+.nv-dismiss[hidden] { display: none; }
