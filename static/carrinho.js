@@ -61,6 +61,8 @@ function restoreCheckoutForm(snap) {
 function renderCart() {
   const formSnap = snapshotCheckoutForm();
   const cart = cartLoad();
+  const drinksSlot = document.getElementById("cart-drinks");
+  if (drinksSlot) drinksSlot.hidden = !cart.length;
   const linesEl = document.getElementById("cart-lines");
   const footerEl = document.getElementById("cart-footer");
 
@@ -536,7 +538,8 @@ loadStoreInfo()
     if (expired) parts.push(expired);
     cartPriceNotice = parts.join(" ");
   })
-  .then(renderCart);
+  .then(renderCart)
+  .then(() => cartMountDrinks(document.getElementById("cart-drinks"), () => renderCart()));
 
 /* WhatsApp, Pix e horário podem mudar no admin: se mudarem, atualiza. */
 LiveRefresh.watchPage({ pick: (d) => d.store });
