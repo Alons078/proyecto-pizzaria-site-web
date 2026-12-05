@@ -536,7 +536,11 @@ function buyNowConfirm(event) {
   const customerName = document.getElementById("buy-now-name").value.trim();
   const customerPhone = document.getElementById("buy-now-phone").value.trim();
   const delivery = document.getElementById("buy-now-delivery").value;
-  const address = document.getElementById("buy-now-address").value.trim();
+  // Na retirada o campo de endereço só fica escondido, mas mantém o valor
+  // digitado antes: não pode ir junto, senão o pedido sai com endereço e sem taxa.
+  const address = delivery === "Entrega (delivery)"
+    ? document.getElementById("buy-now-address").value.trim()
+    : "";
   const payment = document.getElementById("buy-now-payment").value;
   const trocoRaw = document.getElementById("buy-now-troco").value.trim();
 
