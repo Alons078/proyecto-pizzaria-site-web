@@ -654,9 +654,18 @@ header.top {
 }
 
 .product-actions .add-to-cart-btn {
-  flex: 1;
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
   margin-bottom: 0;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  background: transparent;
+  color: var(--ember);
+  border: 1px solid var(--ember);
+  box-shadow: none;
 }
+.product-actions .buy-now-btn { flex: 1 1 60%; font-size: 15px; padding: 15px 12px; }
 
 .buy-now-btn {
   flex: 1;
@@ -3650,3 +3659,29 @@ body.nv-open { overflow: hidden; }
 .nv-actions { flex-wrap: wrap; }
 .nv-dismiss { margin-right: auto; border: 0; background: transparent; color: var(--ink-soft); text-decoration: underline; }
 .nv-dismiss[hidden] { display: none; }
+
+/* Carrinho: aviso de itens repetidos */
+.dup-overlay {
+  position: fixed; inset: 0; z-index: 1200;
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: var(--overlay);
+}
+.dup-card {
+  width: min(460px, 100%);
+  padding: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: var(--paper-warm);
+  color: var(--ink);
+  font-family: var(--font-body);
+  animation: kc-pop 0.25s ease-out;
+}
+.dup-card h2 { margin: 0 0 6px; font-family: var(--font-display); font-size: 22px; color: var(--queijo); }
+.dup-sub { margin: 0 0 14px; color: var(--ink-soft); font-size: 14px; }
+.dup-list { list-style: none; margin: 0 0 18px; padding: 0; }
+.dup-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.dup-remove { flex: none; padding: 8px 14px; border: 1px solid var(--tomato); border-radius: 999px; background: transparent; color: var(--tomato); font-weight: 600; cursor: pointer; }
+.dup-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.dup-actions button { min-height: 44px; padding: 10px 20px; border-radius: 999px; font-family: var(--font-body); font-size: 15px; font-weight: 600; cursor: pointer; }
+.dup-back { border: 1px solid var(--line-strong); background: transparent; color: var(--ink); }
+.dup-ok { border: 0; background: var(--ember); color: #1a0f08; }

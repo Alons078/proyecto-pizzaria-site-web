@@ -11,16 +11,48 @@
 
 const CART_STORAGE_KEY = "rey_pizzaria_cart_v1";
 
+const CART_MAX_AGE_MS = 60 * 60 * 1000;   // item fica no máximo 1 hora no carrinho
+let cartExpiredNames = [];                 // removidos por tempo (aviso na página do carrinho)
+
 function cartLoad() {
   try {
     const raw = localStorage.getItem(CART_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // Remove o que está há mais de 1 hora (linha antiga sem data ganha a de agora).
+    const now = Date.now();
+    let dirty = false;
+    const fresh = parsed.filter((line) => {
+      if (!line || typeof line !== "object") { dirty = true; return false; }
+      if (!line.added_at) { line.added_at = now; dirty = true; }
+      if (now - line.added_at > CART_MAX_AGE_MS) {
+        cartExpiredNames.push(line.name);
+        dirty = true;
+        return false;
+      }
+      return true;
+    });
+    if (dirty) localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(fresh));
+    return fresh;
   } catch (error) {
     console.error(error);
     return [];
   }
+}
+
+/* Itens repetidos: mesmo produto/promoção com 2+ unidades (na mesma linha ou
+ * em linhas diferentes, ex.: outra borda). Devolve [{ name, qty, keys }]. */
+function cartFindDuplicates(cart) {
+  const groups = new Map();
+  cart.forEach((line) => {
+    const id = `${line.type}:${line.id}`;
+    const g = groups.get(id) || { name: line.name, qty: 0, keys: [] };
+    g.qty += line.qty;
+    g.keys.push(line.key);
+    groups.set(id, g);
+  });
+  return [...groups.values()].filter((g) => g.qty >= 2);
 }
 
 function cartSave(cart) {
@@ -33,6 +65,7 @@ function cartAdd(entry) {
   const existing = cart.find((line) => line.key === entry.key);
   if (existing) {
     existing.qty += entry.qty;
+    existing.added_at = Date.now();
     // Refresca com os dados da escolha mais recente (se o admin mudou o preço
     // desde que a linha entrou no carrinho, não ficamos com o valor velho).
     existing.unit_price = entry.unit_price;
@@ -40,7 +73,7 @@ function cartAdd(entry) {
     if (entry.sel) existing.sel = entry.sel;
     if (entry.pizza_count !== undefined) existing.pizza_count = entry.pizza_count;
   } else {
-    cart.push(entry);
+    cart.push({ ...entry, added_at: Date.now() });
   }
   cartSave(cart);
   return cart;

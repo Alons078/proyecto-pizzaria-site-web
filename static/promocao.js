@@ -190,8 +190,8 @@ function renderPromotion(promo, items) {
     <div class="product-warning" id="promo-warning" aria-live="polite"></div>
 
     <div class="product-actions">
-      <button type="button" class="add-to-cart-btn" id="add-to-cart-btn">Adicionar ao carrinho</button>
-      <button type="button" class="buy-now-btn" id="buy-now-btn">📲 Pagar agora</button>
+      <button type="button" class="add-to-cart-btn" id="add-to-cart-btn" aria-label="Adicionar ao carrinho">🛒 Adicionar</button>
+      <button type="button" class="buy-now-btn" id="buy-now-btn">🍕 Pedir e pagar</button>
     </div>
 
     <div class="inline-checkout" id="inline-checkout" style="display:none;">

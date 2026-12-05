@@ -239,8 +239,8 @@ function renderProduct(item) {
     </div>
 
     <div class="product-actions">
-      <button type="button" class="add-to-cart-btn" id="add-to-cart-btn" ${soldOut ? "disabled" : ""}>${soldOut ? "Produto esgotado" : "Adicionar ao carrinho"}</button>
-      <button type="button" class="buy-now-btn" id="buy-now-btn" ${soldOut ? "disabled" : ""}>📲 Pagar agora</button>
+      <button type="button" class="add-to-cart-btn" id="add-to-cart-btn" aria-label="Adicionar ao carrinho" ${soldOut ? "disabled" : ""}>${soldOut ? "Produto esgotado" : "🛒 Adicionar"}</button>
+      <button type="button" class="buy-now-btn" id="buy-now-btn" ${soldOut ? "disabled" : ""}>🍕 Pedir e pagar</button>
     </div>
 
     <div class="inline-checkout" id="inline-checkout" style="display:none;">
