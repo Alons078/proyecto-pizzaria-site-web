@@ -224,7 +224,7 @@ def sync_store_session_now(store=None, force=False):
         _session_sync_state["last"] = t
     try:
         if store is None:
-            store = db.load_data()["store"]
+            store = db.load_data(include_sales=False)["store"]
         now = db.now_store()
         now_iso = now.isoformat(timespec="seconds")
         auto = store.get("force_status") is None
@@ -261,10 +261,40 @@ def _night_window():
     return start, end
 
 
+# Sessão do admin: dura no máximo 12 h e "Sair" encerra a sessão em TODOS os
+# aparelhos (o número de versão guardado no banco muda e as cookies antigas,
+# mesmo copiadas, deixam de valer).
+ADMIN_SESSION_MAX_S = 12 * 3600
+ADMIN_SESSION_VERSION_KEY = "admin_session_version"
+
+
+def _admin_session_version():
+    return db.get_meta(ADMIN_SESSION_VERSION_KEY) or "0"
+
+
+def _start_admin_session():
+    session["is_admin"] = True
+    session["admin_v"] = _admin_session_version()
+    session["admin_at"] = int(time.time())
+
+
+def _is_admin():
+    if not session.get("is_admin"):
+        return False
+    try:
+        age = time.time() - int(session.get("admin_at") or 0)
+    except (TypeError, ValueError):
+        return False
+    if age > ADMIN_SESSION_MAX_S or session.get("admin_v") != _admin_session_version():
+        session.pop("is_admin", None)
+        return False
+    return True
+
+
 def require_admin(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not session.get("is_admin"):
+        if not _is_admin():
             if request.path.startswith("/api/"):
                 return jsonify({"ok": False, "error": "Sessão de administrador expirada. Entre novamente."}), 401
             return redirect(url_for("admin_login"))
@@ -302,10 +332,26 @@ def require_kitchen(view):
     de um turno (a mesma que os funcionários já usam em /funcionarios)."""
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not (session.get("is_admin") or session.get("shift_id")):
+        if not (_shift_session_valid() or _is_admin()):
             return jsonify({"ok": False, "error": "Entre com a senha do turno para ver os pedidos."}), 401
         return view(*args, **kwargs)
     return wrapped
+
+
+def _shift_session_valid():
+    """Sessão de turno vale enquanto o turno existir com a MESMA senha de
+    quando a pessoa entrou (igual ao entregador). Apagar o turno ou trocar a
+    senha dele em /admin desconecta quem estava dentro."""
+    shift_id = session.get("shift_id")
+    if not shift_id:
+        return False
+    stored = db.get_shift_password(shift_id)
+    if not stored or session.get("shift_pw") != _courier_fingerprint(stored):
+        session.pop("shift_id", None)
+        session.pop("shift_name", None)
+        session.pop("shift_pw", None)
+        return False
+    return True
 
 
 def _courier_fingerprint(stored_hash):
@@ -320,7 +366,7 @@ def require_courier(view):
     de turno NÃO serve aqui, e a do entregador NÃO serve nas outras telas."""
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if session.get("is_admin"):
+        if _is_admin():
             return view(*args, **kwargs)
         stored = db.get_courier_password()
         if not stored or session.get("courier_pw") != _courier_fingerprint(stored):
@@ -332,7 +378,7 @@ def require_courier(view):
 def require_employee(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not session.get("shift_id"):
+        if not _shift_session_valid():
             return jsonify({"ok": False, "error": "Sessão do turno expirada. Entre novamente com a senha do turno."}), 401
         return view(*args, **kwargs)
     return wrapped
@@ -419,14 +465,39 @@ def _client_ip():
     return ip
 
 
+# Teto de chaves guardadas na memória. Cada IP diferente cria uma chave; sem
+# teto, uma enxurrada de IPs (ou de X-Forwarded-For inventados) enchia os
+# 512 MB do plano. Apagar uma chave só deixa o limite mais folgado para aquele
+# IP, nunca bloqueia ninguém por engano.
+RATE_MAX_KEYS = 20000
+RATE_CLEANUP_EVERY = 500
+_rate_max_window = [600]   # maior janela já usada (s): chave sem acesso há mais que isso é lixo
+
+
+def _rate_cleanup(now):
+    """Apaga as chaves sem acesso dentro da maior janela e, se ainda passar do
+    teto, as de acesso mais antigo. Chamar com _rate_lock já travado."""
+    cutoff = now - _rate_max_window[0]
+    for stale_key in [k for k, v in _rate_buckets.items() if not v or v[-1] < cutoff]:
+        del _rate_buckets[stale_key]
+    excess = len(_rate_buckets) - RATE_MAX_KEYS
+    if excess > 0:
+        # Abre folga de 10% para não limpar de novo a cada requisição.
+        oldest = sorted(_rate_buckets.items(), key=lambda kv: kv[1][-1])[: excess + RATE_MAX_KEYS // 10]
+        for stale_key, _ in oldest:
+            del _rate_buckets[stale_key]
+
+
 def _rate_limited(key, max_hits, window_seconds):
     """True se `key` já bateu `max_hits` vezes nos últimos `window_seconds`
-    segundos (e registra esta tentativa). Faz uma limpeza leve de vez em
-    quando para o dicionário não crescer pra sempre."""
+    segundos (e registra esta tentativa). De tempos em tempos (ou quando passa
+    do teto de chaves) apaga as chaves velhas, para a memória não crescer."""
     global _rate_hits_since_cleanup
     now = time.monotonic()
     cutoff = now - window_seconds
     with _rate_lock:
+        if window_seconds > _rate_max_window[0]:
+            _rate_max_window[0] = window_seconds
         hits = _rate_buckets.setdefault(key, [])
         while hits and hits[0] < cutoff:
             hits.pop(0)
@@ -435,10 +506,9 @@ def _rate_limited(key, max_hits, window_seconds):
         hits.append(now)
 
         _rate_hits_since_cleanup += 1
-        if _rate_hits_since_cleanup >= 500:
+        if _rate_hits_since_cleanup >= RATE_CLEANUP_EVERY or len(_rate_buckets) > RATE_MAX_KEYS:
             _rate_hits_since_cleanup = 0
-            for stale_key in [k for k, v in _rate_buckets.items() if not v]:
-                del _rate_buckets[stale_key]
+            _rate_cleanup(now)
     return False
 
 
@@ -458,6 +528,37 @@ def rate_limit(name, max_hits, window_seconds):
             return view(*args, **kwargs)
         return wrapped
     return decorator
+
+
+# ---------- teto GLOBAL de senhas erradas (não depende do IP) ----------
+# O limite por IP acima não segura quem troca de IP a cada tentativa. Este
+# conta as senhas ERRADAS de cada tela de login, somando todos os IPs: passou
+# do teto, aquela tela recusa novas tentativas por alguns minutos. Quem já
+# está logado (cozinha, entregador, admin) não é afetado.
+STAFF_PASSWORD_MIN = 8            # mínimo para senhas novas de turno e do entregador
+LOGIN_GLOBAL_MAX_FAILS = 60       # senhas erradas somando todos os IPs...
+LOGIN_GLOBAL_WINDOW_S = 600       # ...em 10 minutos
+_login_failures = {}              # tela -> [momentos das senhas erradas]
+
+LOGIN_BLOCKED_MESSAGE = "Muitas senhas erradas nos últimos minutos. Espere uns minutos e tente de novo."
+
+
+def _login_globally_blocked(kind):
+    cutoff = time.monotonic() - LOGIN_GLOBAL_WINDOW_S
+    with _rate_lock:
+        fails = _login_failures.setdefault(kind, [])
+        while fails and fails[0] < cutoff:
+            fails.pop(0)
+        return len(fails) >= LOGIN_GLOBAL_MAX_FAILS
+
+
+def _record_login_failure(kind):
+    with _rate_lock:
+        fails = _login_failures.setdefault(kind, [])
+        fails.append(time.monotonic())
+        count = len(fails)
+    if count == LOGIN_GLOBAL_MAX_FAILS:
+        app.logger.warning("LOGIN_GLOBAL_BLOCK kind=%s fails=%d window_s=%d", kind, count, LOGIN_GLOBAL_WINDOW_S)
 
 
 # Teto geral e mais folgado pra qualquer rota /api/ que não tenha um limite
@@ -533,7 +634,7 @@ def cliente():
 
 @app.route("/admin/login", methods=["GET"])
 def admin_login():
-    if session.get("is_admin"):
+    if _is_admin():
         return redirect(url_for("admin"))
     return render_template("admin_login.html", error=None)
 
@@ -541,16 +642,24 @@ def admin_login():
 @app.route("/admin/login", methods=["POST"])
 @rate_limit("admin_login", max_hits=8, window_seconds=300)
 def admin_login_submit():
+    if _login_globally_blocked("admin"):
+        return render_template("admin_login.html", error=LOGIN_BLOCKED_MESSAGE), 429
     password = (request.form.get("password") or "").strip()
     if ADMIN_PASSWORD and password and hmac.compare_digest(password, ADMIN_PASSWORD):
-        session["is_admin"] = True
+        _start_admin_session()
         return redirect(url_for("admin"))
+    _record_login_failure("admin")
     return render_template("admin_login.html", error="Senha incorreta."), 401
 
 
 @app.route("/admin/logout", methods=["POST"])
 def admin_logout():
+    # Só quem está mesmo logado pode encerrar as sessões dos outros aparelhos.
+    if _is_admin():
+        db.bump_meta_counter(ADMIN_SESSION_VERSION_KEY)
     session.pop("is_admin", None)
+    session.pop("admin_v", None)
+    session.pop("admin_at", None)
     return redirect(url_for("admin_login"))
 
 
@@ -573,10 +682,14 @@ def dev_login():
 @app.route("/dev/login", methods=["POST"])
 @rate_limit("dev_login", max_hits=8, window_seconds=300)
 def dev_login_submit():
+    if _login_globally_blocked("dev"):
+        return render_template("admin_login.html", error=LOGIN_BLOCKED_MESSAGE, login_title="Área do desenvolvedor",
+                               login_action="/dev/login", login_back="/admin", login_back_text="← ir para o painel"), 429
     password = (request.form.get("password") or "").strip()
     if DEV_PASSWORD and password and hmac.compare_digest(password, DEV_PASSWORD):
         session["is_dev"] = True
         return redirect(url_for("dev"))
+    _record_login_failure("dev")
     return render_template("admin_login.html", error="Senha incorreta.", login_title="Área do desenvolvedor",
                            login_action="/dev/login", login_back="/admin", login_back_text="← ir para o painel"), 401
 
@@ -692,7 +805,9 @@ def acompanhar_pedido(token):
 
 @app.route("/produto/<int:item_id>")
 def produto(item_id):
-    data = db.load_data()
+    # include_sales=False: a página não usa as vendas, e lê-las a cada visita
+    # deixava o produto lento (195 ms com 20 mil vendas, contra 3 ms).
+    data = db.load_data(include_sales=False)
     item = next((i for i in data["items"] if int(i["id"]) == item_id), None)
     if not item:
         return redirect(url_for("cliente"))
@@ -701,7 +816,7 @@ def produto(item_id):
 
 @app.route("/promocao/<int:promo_id>")
 def promocao(promo_id):
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     promo = next((p for p in data["promotions"] if int(p["id"]) == promo_id), None)
     if not promo:
         return redirect(url_for("cliente"))
@@ -812,21 +927,38 @@ def _pizza_price_for_size(pizza, size, sizes):
     return own + float(size.get("price") or 0) - float((base or {}).get("price") or 0)
 
 
+def _norm_line_name(text):
+    """Compara nomes sem ligar para espaços repetidos nem maiúsculas."""
+    return " ".join(str(text or "").split()).casefold()
+
+
 def price_line(entry, data):
     """Recalcula o preço UNITÁRIO de uma linha do carrinho pelo cardápio do
     banco, com a mesma fórmula de static/produto.js (item/tamanho/meia a
     meia/borda) e static/promocao.js (preço + extras dos sabores + bordas).
 
-    Devolve {"price": float|None, "issue": str|None, "hard": bool}.
-    - price None  -> não deu para calcular com certeza (issue explica): quem
-      chama deve usar o preço do navegador e logar, nunca rejeitar por isso.
+    Devolve {"price": float|None, "issue": str|None, "hard": bool,
+             "name": str|None, "pizza_count": int|None}.
+    - price None  -> não deu para calcular com certeza (issue explica). Em
+      modo observação quem chama usa o preço do navegador e loga; com
+      PRICE_ENFORCE=1 a linha é recusada.
     - hard=True   -> problema CERTO (produto/promoção não existe ou esgotado).
+    - name        -> nome da linha montado pelo servidor, no MESMO formato de
+      fullProductName() (produto.js) e chosenSlotNames() (promocao.js), que é
+      o que print_format.py sabe ler para o ticket.
     """
     def unsure(issue):
-        return {"price": None, "issue": issue, "hard": False}
+        return {"price": None, "issue": issue, "hard": False, "name": None, "pizza_count": None}
 
     def hard(issue):
-        return {"price": None, "issue": issue, "hard": True}
+        return {"price": None, "issue": issue, "hard": True, "name": None, "pizza_count": None}
+
+    def ok(price, name, pizza_count):
+        return {"price": round(price, 2), "issue": None, "hard": False, "name": name, "pizza_count": pizza_count}
+
+    def borda_suffix(borda_id):
+        borda = bordas.get(str(borda_id)) if borda_id not in (None, "") else None
+        return f" + Borda de {borda.get('name', '')}" if borda else ""
 
     kind = entry.get("type")
     sel = entry.get("sel")
@@ -853,15 +985,19 @@ def price_line(entry, data):
         if not isinstance(sel, dict):
             return unsure("no_sel")
         sizes = data.get("pizza_sizes") or []
+        base_name = str(item.get("name") or "")
+        size_part = ""
         if item.get("category") == "pizza" and sizes:
             size = next((s for s in sizes if str(s["id"]) == str(sel.get("size_id"))), None)
             if size is None:
                 return unsure("unknown_size")
+            size_part = f" ({size.get('name', '')} {size.get('cm', 0)}cm)"
             split_ids = sel.get("split_ids")
             if split_ids:
                 if not isinstance(split_ids, list) or not 2 <= len(split_ids) <= 3:
                     return unsure("bad_split")
                 prices = []
+                names = []
                 for fid in split_ids:
                     flavor = items_by_str.get(str(fid))
                     if flavor is None or flavor.get("category") != "pizza":
@@ -869,7 +1005,15 @@ def price_line(entry, data):
                     if flavor.get("available") is False and int(flavor["id"]) != ref_id:
                         return hard("item_unavailable")
                     prices.append(_pizza_price_for_size(flavor, size, sizes))
+                    names.append(str(flavor.get("name") or ""))
                 price = max(prices)
+                unique_names = list(dict.fromkeys(names))
+                if len(unique_names) == 1:
+                    base_name = unique_names[0]
+                elif len(names) == 2:
+                    base_name = f"Meia {names[0]} / Meia {names[1]}"
+                else:
+                    base_name = " + ".join(f"1/3 {n}" for n in names)
             else:
                 price = _pizza_price_for_size(item, size, sizes)
         else:
@@ -877,7 +1021,8 @@ def price_line(entry, data):
         extra = borda_price(sel.get("borda_id"))
         if extra is None:
             return unsure("unknown_borda")
-        return {"price": round(price + extra, 2), "issue": None, "hard": False}
+        name = f"{base_name}{size_part}{borda_suffix(sel.get('borda_id'))}"
+        return ok(price + extra, name, 1 if item.get("category") == "pizza" else 0)
 
     if kind == "promotion":
         promo = next((p for p in data.get("promotions", []) if int(p["id"]) == ref_id), None)
@@ -889,9 +1034,11 @@ def price_line(entry, data):
         if len(sel["slots"]) != len(slots):
             return unsure("bad_sel")
         total = float(promo.get("price") or 0)
-        for chosen in sel["slots"]:
+        parts = []
+        for index, chosen in enumerate(sel["slots"]):
             if not isinstance(chosen, dict) or not isinstance(chosen.get("ids"), list) or not 1 <= len(chosen["ids"]) <= 2:
                 return unsure("bad_sel")
+            names = []
             for fid in chosen["ids"]:
                 flavor = items_by_str.get(str(fid))
                 if flavor is None:
@@ -899,11 +1046,22 @@ def price_line(entry, data):
                 if flavor.get("available") is False:
                     return hard("item_unavailable")
                 total += float(flavor.get("promo_extra") or 0)
+                names.append(str(flavor.get("name") or ""))
             extra = borda_price(chosen.get("borda_id"))
             if extra is None:
                 return unsure("unknown_borda")
             total += extra
-        return {"price": round(total, 2), "issue": None, "hard": False}
+            text = names[0]
+            if len(names) == 2 and names[0] != names[1]:
+                text = f"Meia {names[0]} / Meia {names[1]}"
+            text += borda_suffix(chosen.get("borda_id"))
+            slot = slots[index] if isinstance(slots[index], dict) else {}
+            label = slot.get("label") or f"Escolha {index + 1}"
+            size_name = slot.get("size_name")
+            parts.append(f"{label}{f' ({size_name})' if size_name else ''}: {text}")
+        name = f"{promo.get('name', '')} ({' | '.join(parts)})"
+        pizza_count = sum(1 for s in slots if isinstance(s, dict) and s.get("category") == "pizza")
+        return ok(total, name, pizza_count)
 
     return unsure("no_type")
 
@@ -930,7 +1088,8 @@ def create_order():
     order_items = []
     total = 0.0
     min_check_subtotal = 0.0
-    n_ok = n_diff = n_unsure = 0
+    server_total = 0.0   # mesmo total, com o preço do servidor onde ele existe
+    n_ok = n_diff = n_unsure = n_name_diff = 0
     for entry in cart:
         if not isinstance(entry, dict):
             return jsonify({"ok": False, "error": "Item de pedido inválido."}), 400
@@ -954,30 +1113,44 @@ def create_order():
                 or unit_price > MAX_UNIT_PRICE or pizza_count < 0 or pizza_count > 20):
             return jsonify({"ok": False, "error": "Item de pedido inválido."}), 400
 
-        # Preço calculado pelo servidor (ver price_line). Modo observação: o
-        # que vale continua sendo o preço do navegador; só logamos diferenças.
-        # Com PRICE_ENFORCE=1 vale o preço do servidor. Se não dá para calcular
-        # com certeza, NUNCA rejeitamos: usa o do navegador e loga.
+        # Preço e nome calculados pelo servidor (ver price_line).
+        # - Modo observação (padrão): vale o que o navegador mandou, mas o
+        #   pedido ganha um alerta (price_alert) que cozinha, entregador e
+        #   ticket mostram quando o preço ou o nome não conferem.
+        # - PRICE_ENFORCE=1: valem preço, nome e pizza_count do servidor, e
+        #   uma linha que o servidor não consegue calcular é RECUSADA (antes
+        #   passava com o preço do navegador, o que anulava a proteção).
+        name = str(entry.get("name") or "")[:200]
         priced = price_line(entry, data)
         if priced["price"] is None:
             n_unsure += 1
             app.logger.warning("PRICE_UNSURE issue=%s hard=%s type=%s id=%s client=%.2f sel=%s",
                                priced["issue"], priced["hard"], entry.get("type"), entry.get("id"),
                                unit_price, json.dumps(entry.get("sel"), ensure_ascii=False)[:300])
-            if priced["hard"] and enforce:
-                return jsonify({"ok": False, "error": "Um item do carrinho não está mais disponível. Atualize o cardápio."}), 409
-        elif abs(priced["price"] - unit_price) > 0.005:
-            n_diff += 1
-            app.logger.warning("PRICE_DIFF type=%s id=%s client=%.2f server=%.2f enforce=%s sel=%s",
-                               entry.get("type"), entry.get("id"), unit_price, priced["price"], enforce,
-                               json.dumps(entry.get("sel"), ensure_ascii=False)[:300])
+            if enforce:
+                if priced["hard"]:
+                    return jsonify({"ok": False, "error": "Um item do carrinho não está mais disponível. Atualize o cardápio."}), 409
+                return jsonify({"ok": False, "code": "price_unverified",
+                                "error": "Não conseguimos conferir um item do carrinho. Remova-o e escolha de novo pelo cardápio."}), 409
+        else:
+            if abs(priced["price"] - unit_price) > 0.005:
+                n_diff += 1
+                app.logger.warning("PRICE_DIFF type=%s id=%s client=%.2f server=%.2f enforce=%s sel=%s",
+                                   entry.get("type"), entry.get("id"), unit_price, priced["price"], enforce,
+                                   json.dumps(entry.get("sel"), ensure_ascii=False)[:300])
+            else:
+                n_ok += 1
+            if _norm_line_name(priced["name"]) != _norm_line_name(name):
+                n_name_diff += 1
+                app.logger.warning("NAME_DIFF type=%s id=%s enforce=%s client=%r server=%r",
+                                   entry.get("type"), entry.get("id"), enforce, name[:120], priced["name"][:120])
             if enforce:
                 unit_price = priced["price"]
-        else:
-            n_ok += 1
+                name = priced["name"][:200]
+                pizza_count = priced["pizza_count"]
         entry_server_price = priced["price"] if priced["price"] is not None else unit_price
+        server_total += entry_server_price * qty
 
-        name = str(entry.get("name") or "")[:200]
         order_items.append({"name": name, "qty": qty, "unit_price": round(unit_price, 2), "pizza_count": pizza_count})
         total += unit_price * qty
         # Subtotal pro pedido mínimo: usa o preço do servidor quando existe
@@ -987,8 +1160,19 @@ def create_order():
     if not order_items:
         return jsonify({"ok": False, "error": "Carrinho vazio."}), 400
 
-    app.logger.warning("PRICE_CHECK mode=%s lines=%d ok=%d diff=%d unsure=%d",
-                       "enforce" if enforce else "observe", len(order_items), n_ok, n_diff, n_unsure)
+    app.logger.warning("PRICE_CHECK mode=%s lines=%d ok=%d diff=%d unsure=%d name_diff=%d",
+                       "enforce" if enforce else "observe", len(order_items), n_ok, n_diff, n_unsure, n_name_diff)
+
+    # Alerta para quem prepara, imprime e cobra (só faz sentido em modo
+    # observação: com PRICE_ENFORCE=1 o pedido já foi gravado com os valores
+    # do servidor). "diff" = o cardápio dá outro preço ou outro nome: conferir
+    # antes de preparar/cobrar. "unsure" = não deu para conferir sozinho.
+    price_alert = ""
+    if not enforce:
+        if n_diff or n_name_diff:
+            price_alert = "diff"
+        elif n_unsure:
+            price_alert = "unsure"
 
     # Pedido mínimo (só os itens; a taxa de entrega não conta).
     try:
@@ -1052,6 +1236,9 @@ def create_order():
         "troco_paid_with": troco_paid_with,
         "troco_amount": troco_amount,
         "delivery_fee": order_delivery_fee,
+        "price_alert": price_alert,
+        # Total pelo cardápio (com a mesma taxa de entrega), só quando há alerta.
+        "server_total": round(server_total + (order_delivery_fee or 0), 2) if price_alert else None,
         # Código secreto (impossível de adivinhar) para o cliente acompanhar
         # o pedido em /pedido/<código> sem precisar de login.
         "track_token": secrets.token_urlsafe(12),
@@ -1091,6 +1278,8 @@ def meus_pedidos():
     return render_template("meus_pedidos.html")
 
 
+MY_ORDERS_MAX_HITS = 120   # por IP a cada 10 min (ver /api/meus-pedidos)
+
 CANCEL_TOO_LATE_MESSAGE = (
     "A cozinha já começou a preparar este pedido, então não dá mais para cancelar por aqui. "
     "Se precisar, fale com a pizzaria."
@@ -1113,7 +1302,9 @@ def customer_cancel_order(token):
 
 
 @app.route("/api/meus-pedidos", methods=["POST"])
-@rate_limit("my_orders", max_hits=20, window_seconds=600)
+# A página consulta a cada 10 s (60 vezes em 10 min, mais as consultas ao
+# voltar para a aba). Com o limite antigo (20) parava de atualizar em ~3 min.
+@rate_limit("my_orders", max_hits=MY_ORDERS_MAX_HITS, window_seconds=600)
 def my_orders():
     """'Meus pedidos': o navegador do cliente guarda os códigos dos pedidos
     que ele fez e manda a lista para cá. Não existe login de cliente — só
@@ -1195,10 +1386,13 @@ def courier_login():
     password = str(body.get("password") or "").strip()
     if not password:
         return jsonify({"ok": False, "error": "Digite a senha do entregador."}), 400
+    if _login_globally_blocked("courier"):
+        return jsonify({"ok": False, "error": LOGIN_BLOCKED_MESSAGE}), 429
     stored = db.get_courier_password()
     if not stored:
         return jsonify({"ok": False, "error": "A senha do entregador ainda não foi definida. Peça ao administrador."}), 403
     if not check_shift_password(stored, password):
+        _record_login_failure("courier")
         return jsonify({"ok": False, "error": "Senha incorreta."}), 401
     session["courier_pw"] = _courier_fingerprint(stored)
     session.permanent = True  # o celular não deve pedir a senha de novo a cada vez que fechar o navegador
@@ -1684,7 +1878,7 @@ def _safe_shifts(shifts):
 @app.route("/api/admin/data", methods=["GET"])
 @require_admin
 def get_admin_data():
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     data["store"]["is_open"] = is_open_now(data["store"])
     sync_store_session_now(data["store"])
     # No devolver hashes ni contraseñas reales al navegador.
@@ -1790,7 +1984,7 @@ def update_data():
     # Contraseñas de turnos: se hashean antes de guardar.
     # Si el admin deja el campo vacío o con el marcador "__unchanged__",
     # se conserva el hash anterior (no se puede "ver" la contraseña).
-    existing_data = db.load_data()
+    existing_data = db.load_data(include_sales=False)
     existing_by_id = {str(s["id"]): s for s in existing_data.get("shifts", [])}
 
     for shift in new_data["shifts"]:
@@ -1804,6 +1998,8 @@ def update_data():
             else:
                 return jsonify({"ok": False, "error": f'O turno "{shift.get("name")}" precisa ter uma senha.'}), 400
         else:
+            if not _is_password_hash(password) and len(password) < STAFF_PASSWORD_MIN:
+                return jsonify({"ok": False, "error": f'A senha do turno "{shift.get("name")}" precisa ter pelo menos {STAFF_PASSWORD_MIN} caracteres.'}), 400
             shift["password"] = hash_shift_password(password)
 
     # Sem número de versão (tela velha guardada no navegador) ou com versão
@@ -1879,8 +2075,8 @@ def admin_set_courier_password():
     antiga é desconectado na próxima atualização da tela."""
     body = request.get_json(silent=True) or {}
     password = str(body.get("password") or "").strip()
-    if len(password) < 4:
-        return jsonify({"ok": False, "error": "A senha precisa ter pelo menos 4 caracteres."}), 400
+    if len(password) < STAFF_PASSWORD_MIN:
+        return jsonify({"ok": False, "error": f"A senha precisa ter pelo menos {STAFF_PASSWORD_MIN} caracteres."}), 400
     if len(password) > 64:
         return jsonify({"ok": False, "error": "Senha muito longa (máximo 64 caracteres)."}), 400
     db.set_courier_password(hash_shift_password(password))
@@ -2025,15 +2221,19 @@ def employee_login():
     password = str(body.get("password") or "").strip()
     if not password:
         return jsonify({"ok": False, "error": "Digite a senha do turno."}), 400
+    if _login_globally_blocked("employee"):
+        return jsonify({"ok": False, "error": LOGIN_BLOCKED_MESSAGE}), 429
 
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     for shift in data["shifts"]:
         shift_password = str(shift.get("password") or "")
         if shift_password and check_shift_password(shift_password, password):
             session["shift_id"] = shift["id"]
             session["shift_name"] = shift.get("name", "")
+            session["shift_pw"] = _courier_fingerprint(shift_password)
             return jsonify({"ok": True, "shift": {"id": shift["id"], "name": shift.get("name", "")}})
 
+    _record_login_failure("employee")
     return jsonify({"ok": False, "error": "Senha incorreta."}), 401
 
 
@@ -2041,14 +2241,15 @@ def employee_login():
 def employee_logout():
     session.pop("shift_id", None)
     session.pop("shift_name", None)
+    session.pop("shift_pw", None)
     return jsonify({"ok": True})
 
 
 @app.route("/api/employee/session", methods=["GET"])
 def employee_session():
-    if not session.get("shift_id"):
+    if not _shift_session_valid():
         return jsonify({"ok": False})
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     return jsonify({
         "ok": True,
         "shift": {"id": session["shift_id"], "name": session.get("shift_name", "")},
@@ -2064,7 +2265,7 @@ def register_sale():
     if not isinstance(cart, list) or not cart:
         return jsonify({"ok": False, "error": "Adicione pelo menos um produto à venda."}), 400
 
-    data = db.load_data()
+    data = db.load_data(include_sales=False)
     items_by_id = {}
     for entry in data["items"]:
         try:

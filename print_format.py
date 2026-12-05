@@ -133,4 +133,18 @@ def pedido_para_impressao(pedido):
     saida["items"] = itens
     saida["subtotal"] = round(subtotal, 2)
     # delivery_fee continua None quando a taxa é "a combinar" pelo WhatsApp.
+    saida["alerta_preco"] = alerta_preco(pedido)
     return saida
+
+
+def alerta_preco(pedido):
+    """Linha de aviso para o ticket ('' se o preço conferiu). O agente de
+    impressão só a imprime se souber do campo 'alerta_preco'."""
+    alerta = pedido.get("price_alert") or ""
+    if alerta == "diff":
+        servidor = pedido.get("server_total")
+        extra = f" - CARDAPIO: R$ {float(servidor):.2f}".replace(".", ",") if servidor is not None else ""
+        return f"ATENCAO: PRECO/ITEM NAO CONFERE COM O CARDAPIO{extra}"
+    if alerta == "unsure":
+        return "Preco nao conferido automaticamente"
+    return ""

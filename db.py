@@ -281,6 +281,14 @@ def init_db():
     if "track_token" not in existing_order_columns:
         conn.execute("ALTER TABLE orders ADD COLUMN track_token TEXT")
         conn.commit()
+    # Alerta de preço (modo observação): só ACRESCENTA colunas; pedidos
+    # antigos ficam sem alerta ('' / NULL).
+    if "price_alert" not in existing_order_columns:
+        conn.execute("ALTER TABLE orders ADD COLUMN price_alert TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+    if "server_total" not in existing_order_columns:
+        conn.execute("ALTER TABLE orders ADD COLUMN server_total REAL")
+        conn.commit()
 
     # Disponibilidade (produto "esgotado"): coluna nova na tabela items,
     # para bancos criados antes desse recurso existir. Todo item antigo
@@ -734,6 +742,11 @@ def save_menu_data(new_data, expected_revision=None):
         _snapshot_items(conn)
         store = new_data.get("store", {})
         hours = store.get("hours", {})
+        # O token da impressora só muda pelo botão "Gerar novo token"
+        # (set_print_agent_token). Salvar o cardápio mantém o atual: antes, uma
+        # aba velha do admin devolvia o token antigo e a impressora parava.
+        token_row = conn.execute("SELECT print_agent_token FROM store WHERE id = 1").fetchone()
+        current_token = token_row["print_agent_token"] if token_row else ""
         conn.execute(
             """INSERT OR REPLACE INTO store
             (id, name, logo, address, hours_open, hours_close, force_status, delivery_time, min_order, whatsapp_number, print_agent_token, bordas, pix_key, pix_name, pix_city)
@@ -748,7 +761,7 @@ def save_menu_data(new_data, expected_revision=None):
                 store.get("delivery_time", ""),
                 float(store.get("min_order", 0) or 0),
                 store.get("whatsapp_number", ""),
-                store.get("print_agent_token", ""),
+                current_token or "",
                 json.dumps(store.get("bordas") if isinstance(store.get("bordas"), list) else [], ensure_ascii=False),
                 store.get("pix_key", ""),
                 store.get("pix_name", ""),
@@ -910,8 +923,8 @@ def insert_order(order):
     try:
         cursor = conn.execute(
             """INSERT INTO orders
-            (created_at, customer_name, customer_phone, delivery_type, address, payment_method, notes, items_json, total, status, troco_paid_with, troco_amount, delivery_fee, stage, stage_updated_at, track_token)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?, ?, ?, 'confirmado', ?, ?)""",
+            (created_at, customer_name, customer_phone, delivery_type, address, payment_method, notes, items_json, total, status, troco_paid_with, troco_amount, delivery_fee, stage, stage_updated_at, track_token, price_alert, server_total)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?, ?, ?, 'confirmado', ?, ?, ?, ?)""",
             (
                 order.get("created_at"),
                 order.get("customer_name", ""),
@@ -927,6 +940,8 @@ def insert_order(order):
                 order.get("delivery_fee"),
                 order.get("created_at"),
                 order.get("track_token"),
+                order.get("price_alert") or "",
+                order.get("server_total"),
             ),
         )
         conn.commit()
@@ -957,6 +972,8 @@ def _order_row_to_dict(r):
         "delivery_fee": r["delivery_fee"],
         "stage": r["stage"],
         "stage_updated_at": r["stage_updated_at"],
+        "price_alert": r["price_alert"] if "price_alert" in r.keys() else "",
+        "server_total": r["server_total"] if "server_total" in r.keys() else None,
     }
 
 
@@ -1636,6 +1653,37 @@ def get_meta(key):
     try:
         row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else None
+    finally:
+        conn.close()
+
+
+def bump_meta_counter(key):
+    """Soma 1 num contador guardado em meta (cria com 1) e devolve o novo valor."""
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        try:
+            value = int(row["value"]) + 1 if row else 1
+        except (TypeError, ValueError):
+            value = 1
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, str(value)))
+        conn.commit()
+        return value
+    finally:
+        conn.close()
+
+
+def get_shift_password(shift_id):
+    """Hash da senha de um turno, ou None se o turno não existe mais."""
+    try:
+        shift_id = int(shift_id)
+    except (TypeError, ValueError):
+        return None
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT password FROM shifts WHERE id = ?", (shift_id,)).fetchone()
+        return row["password"] if row and row["password"] else None
     finally:
         conn.close()
 
