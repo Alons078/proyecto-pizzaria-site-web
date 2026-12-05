@@ -23,7 +23,43 @@ async function loadStoreInfo() {
   }
 }
 
+/* Guarda o que o cliente já preencheu (nome, telefone, endereço...) para não
+ * perder ao redesenhar o carrinho (mudar quantidade, remover item). */
+function snapshotCheckoutForm() {
+  const footer = document.getElementById("cart-footer");
+  if (!footer || !footer.querySelector("#checkout-name")) return null;
+  const fields = {};
+  footer.querySelectorAll("input[id], select[id], textarea[id]").forEach((el) => {
+    if (el.type !== "hidden" && !el.readOnly) fields[el.id] = el.value;
+  });
+  const street = footer.querySelector(".zone-street-input");
+  const zoneBtn = footer.querySelector(".zone-option.selected");
+  return { fields, street: street ? street.value : "", zone: zoneBtn ? zoneBtn.dataset.zone : "" };
+}
+
+function restoreCheckoutForm(snap) {
+  if (!snap) return;
+  const footer = document.getElementById("cart-footer");
+  Object.entries(snap.fields).forEach(([id, value]) => {
+    const el = document.getElementById(id);
+    if (!el || el.value === value) return;
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  if (snap.zone) {
+    const btn = [...footer.querySelectorAll(".zone-option")].find((b) => b.dataset.zone === snap.zone);
+    if (btn) btn.click();
+  }
+  const street = footer.querySelector(".zone-street-input");
+  if (street && snap.street) {
+    street.value = snap.street;
+    street.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+
 function renderCart() {
+  const formSnap = snapshotCheckoutForm();
   const cart = cartLoad();
   const linesEl = document.getElementById("cart-lines");
   const footerEl = document.getElementById("cart-footer");
@@ -294,8 +330,74 @@ function renderCart() {
 
   document.getElementById("checkout-btn").addEventListener("click", (event) => {
     event.preventDefault();
+    // Item passou de 1 hora com a página aberta: some do carrinho antes de enviar.
+    if (cartLoad().length !== cart.length) {
+      cartPriceNotice = expiredNotice();
+      renderCart();
+      document.getElementById("checkout-warning").textContent = "Alguns itens expiraram e saíram do carrinho. Confira e confirme de novo.";
+      return;
+    }
+    const dups = cartFindDuplicates(cart);
+    const signature = JSON.stringify(cart.map((l) => [l.key, l.qty]));
+    if (dups.length && duplicatesOkFor !== signature) {
+      showDuplicatesModal(dups, () => {
+        duplicatesOkFor = signature;
+        sendToWhatsApp(cart, total, feeCtl);
+      });
+      return;
+    }
     sendToWhatsApp(cart, total, feeCtl);
   });
+  restoreCheckoutForm(formSnap);
+}
+
+function expiredNotice() {
+  if (!cartExpiredNames.length) return "";
+  const names = [...new Set(cartExpiredNames)].join(", ");
+  cartExpiredNames = [];
+  return `Removemos do carrinho (ficaram mais de 1 hora): ${names}.`;
+}
+
+/* Aviso de itens repetidos antes de finalizar: confirmar ou tirar 1. */
+let duplicatesOkFor = "";
+function showDuplicatesModal(dups, onConfirm) {
+  const overlay = document.createElement("div");
+  overlay.className = "dup-overlay";
+  overlay.innerHTML = `
+    <div class="dup-card" role="dialog" aria-modal="true" aria-labelledby="dup-title">
+      <h2 id="dup-title">⚠️ Itens repetidos no pedido</h2>
+      <p class="dup-sub">Confira se você quer mesmo mais de uma unidade:</p>
+      <ul class="dup-list">${dups.map((g, i) => `
+        <li>
+          <span><strong>${g.qty}x</strong> ${escapeHTML(g.name)}</span>
+          <button type="button" class="dup-remove" data-i="${i}">Tirar 1</button>
+        </li>`).join("")}
+      </ul>
+      <div class="dup-actions">
+        <button type="button" class="dup-back">Voltar</button>
+        <button type="button" class="dup-ok">Sim, quero assim</button>
+      </div>
+    </div>`;
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (event) => {
+    const btn = event.target.closest("button");
+    if (event.target === overlay || (btn && btn.matches(".dup-back"))) { close(); return; }
+    if (!btn) return;
+    if (btn.matches(".dup-ok")) { close(); onConfirm(); return; }
+    if (btn.matches(".dup-remove")) {
+      // Tira 1 da última linha desse produto e volta para o carrinho para conferir o total.
+      const group = dups[Number(btn.dataset.i)];
+      const key = group.keys[group.keys.length - 1];
+      const line = cartLoad().find((l) => l.key === key);
+      if (line) cartSetQty(key, line.qty - 1);
+      close();
+      renderCart();
+      const warn = document.getElementById("checkout-warning");
+      if (warn) warn.textContent = `Tiramos 1x ${group.name}. Confira o total e toque em confirmar.`;
+    }
+  });
+  document.body.appendChild(overlay);
+  overlay.querySelector(".dup-ok").focus();
 }
 
 /* Tela de "pedido enviado": aparece por cima da página enquanto o
@@ -430,6 +532,8 @@ loadStoreInfo()
     const parts = [];
     if (changed.length) parts.push("Atualizamos o preço de: " + changed.join(", ") + ".");
     if (removed.length) parts.push("Removemos do carrinho (não estão mais no cardápio): " + removed.join(", ") + ".");
+    const expired = expiredNotice();
+    if (expired) parts.push(expired);
     cartPriceNotice = parts.join(" ");
   })
   .then(renderCart);

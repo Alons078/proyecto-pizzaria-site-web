@@ -190,8 +190,8 @@ function renderPromotion(promo, items) {
     <div class="product-warning" id="promo-warning" aria-live="polite"></div>
 
     <div class="product-actions">
-      <button type="button" class="add-to-cart-btn" id="add-to-cart-btn">Adicionar ao carrinho</button>
-      <button type="button" class="buy-now-btn" id="buy-now-btn">📲 Pagar agora</button>
+      <button type="button" class="add-to-cart-btn" id="add-to-cart-btn" aria-label="Adicionar ao carrinho">🛒 Adicionar</button>
+      <button type="button" class="buy-now-btn" id="buy-now-btn">🍕 Pedir e pagar</button>
     </div>
 
     <div class="inline-checkout" id="inline-checkout" style="display:none;">
@@ -496,7 +496,8 @@ function buyNowConfirm(event) {
   const customerName = document.getElementById("buy-now-name").value.trim();
   const customerPhone = document.getElementById("buy-now-phone").value.trim();
   const delivery = document.getElementById("buy-now-delivery").value;
-  const address = document.getElementById("buy-now-address").value.trim();
+  // Retirada: o endereço salvo/digitado antes não vai junto.
+  const address = delivery === "Entrega (delivery)" ? document.getElementById("buy-now-address").value.trim() : "";
   const payment = document.getElementById("buy-now-payment").value;
   const trocoRaw = document.getElementById("buy-now-troco").value.trim();
 
