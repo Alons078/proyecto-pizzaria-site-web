@@ -1001,6 +1001,12 @@ def create_order():
 
     delivery_type = str(body.get("delivery_type") or "")[:60]
     address = str(body.get("address") or "")[:300]
+    # Retirada não tem endereço: se o cliente escolheu entrega, digitou o
+    # endereço e depois trocou para retirada, o navegador ainda manda o
+    # endereço. Guardá-lo fazia o ticket impresso sair com endereço e o
+    # pedido ser entregue sem a taxa. Só vale endereço em "Entrega (delivery)".
+    if delivery_type != "Entrega (delivery)":
+        address = ""
 
     # Taxa de entrega: o servidor confere de novo se o endereço cita uma zona
     # com taxa fixa. Não aceitamos o valor vindo do navegador, senão qualquer

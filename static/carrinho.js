@@ -348,7 +348,11 @@ function sendToWhatsApp(cart, subtotal, feeCtl) {
   const name = document.getElementById("checkout-name").value.trim();
   const customerPhone = document.getElementById("checkout-phone").value.trim();
   const delivery = document.getElementById("checkout-delivery").value;
-  const address = document.getElementById("checkout-address").value.trim();
+  // Na retirada o campo de endereço só fica escondido, mas mantém o valor
+  // digitado antes: não pode ir junto, senão o pedido sai com endereço e sem taxa.
+  const address = delivery === "Entrega (delivery)"
+    ? document.getElementById("checkout-address").value.trim()
+    : "";
   const payment = document.getElementById("checkout-payment").value;
   const notes = document.getElementById("checkout-notes").value.trim().slice(0, 100);
   const trocoRaw = document.getElementById("checkout-troco").value.trim();
