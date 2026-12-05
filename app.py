@@ -1351,7 +1351,18 @@ def kitchen_orders():
             order["age_min"] = max(0, int((now - datetime.fromisoformat(order["created_at"])).total_seconds() // 60))
         except (TypeError, ValueError):
             order["age_min"] = None
-    return jsonify({"ok": True, "orders": orders})
+    # Cancelados recentes: a tela mostra um aviso grande (só dados úteis, sem telefone).
+    cancelled = [{
+        "id": o["id"],
+        "customer_name": o["customer_name"],
+        "is_delivery": o["delivery_type"] == db.DELIVERY_TYPE_VALUE,
+        "address": o["address"],
+        "payment_method": o["payment_method"],
+        "notes": o["notes"],
+        "items": o["items"],
+        "total": o["total"],
+    } for o in db.list_recent_cancelled_orders()]
+    return jsonify({"ok": True, "orders": orders, "cancelled": cancelled})
 
 
 @app.route("/api/cozinha/pedidos/<int:order_id>/avancar", methods=["POST"])

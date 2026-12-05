@@ -126,6 +126,95 @@ function playNewOrderSound() {
   });
 }
 
+/* Som de pedido CANCELADO: "uóóó-uóóó-uóóó" grave e descendo (bem diferente
+ * do ding-ding de pedido novo). */
+function playCancelSound() {
+  if (!soundIsOn()) return;
+  const ctx = audioCtx;
+  const master = ctx.createGain();
+  master.gain.value = 0.9;
+  const limiter = ctx.createDynamicsCompressor();
+  master.connect(limiter);
+  limiter.connect(ctx.destination);
+
+  const start = ctx.currentTime + 0.02;
+  [0, 0.55, 1.1].forEach((offset) => {
+    const t = start + offset;
+    [["sawtooth", 0.28], ["square", 0.14]].forEach(([type, level]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(520, t);
+      osc.frequency.exponentialRampToValueAtTime(180, t + 0.45);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(level, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(t);
+      osc.stop(t + 0.5);
+    });
+  });
+}
+
+/* ---------- aviso grande de pedido cancelado ---------- */
+
+const cancelQueue = [];          // pedidos cancelados esperando aparecer
+const cancelAlerted = new Set(); // já avisados nesta tela
+let cancelSoundTimer = null;
+
+function cancelAlertHTML(o) {
+  const items = (o.items || []).map((it) =>
+    `<li><strong>${escapeHTML(it.qty)}x</strong> ${escapeHTML(it.name)}</li>`).join("");
+  return `
+    <div class="kc-card" role="alertdialog" aria-modal="true" aria-labelledby="kc-title">
+      <p class="kc-eyebrow">❌ PEDIDO CANCELADO</p>
+      <h2 class="kc-title" id="kc-title">#${o.id} · ${escapeHTML(o.customer_name || "Sem nome")}</h2>
+      <p class="kc-type">${o.is_delivery ? "🛵 Entrega" : "🏪 Retirada"} · ${formatPrice(o.total)}</p>
+      <p class="kc-warn">NÃO PREPARE ESTE PEDIDO</p>
+      <ul class="kc-items">${items}</ul>
+      ${o.is_delivery && o.address ? `<p class="kc-line"><span>Endereço</span> ${escapeHTML(o.address)}</p>` : ""}
+      ${o.payment_method ? `<p class="kc-line"><span>Pagamento</span> ${escapeHTML(o.payment_method)}</p>` : ""}
+      ${o.notes ? `<p class="kc-line"><span>Observações</span> ${escapeHTML(o.notes)}</p>` : ""}
+      ${cancelQueue.length ? `<p class="kc-more">+${cancelQueue.length} cancelado(s) na fila</p>` : ""}
+      <button type="button" class="kc-ok">OK, entendi</button>
+    </div>`;
+}
+
+function showNextCancel() {
+  if (document.querySelector(".kc-overlay") || !cancelQueue.length) return;
+  const order = cancelQueue.shift();
+  const overlay = document.createElement("div");
+  overlay.className = "kc-overlay";
+  overlay.innerHTML = cancelAlertHTML(order);
+  document.body.appendChild(overlay);
+  playCancelSound();
+  flashTitle(`❌ Pedido #${order.id} cancelado · Cozinha`);
+  // Repete o som (até 3 vezes) enquanto ninguém confirmar.
+  let repeats = 0;
+  cancelSoundTimer = setInterval(() => {
+    if (++repeats > 3) { clearInterval(cancelSoundTimer); return; }
+    playCancelSound();
+  }, 7000);
+  const ok = overlay.querySelector(".kc-ok");
+  ok.addEventListener("click", () => {
+    clearInterval(cancelSoundTimer);
+    overlay.remove();
+    showNextCancel();
+  });
+  ok.focus();
+}
+
+function handleCancelled(list, prevIds) {
+  (list || []).forEach((o) => {
+    if (cancelAlerted.has(o.id)) return;
+    cancelAlerted.add(o.id);
+    // Só avisa se o pedido estava nesta tela e não foi cancelado por ela.
+    if (prevIds && prevIds.has(o.id) && !closedHere.has(o.id)) cancelQueue.push(o);
+  });
+  showNextCancel();
+}
+
 // Qualquer toque/tecla na página libera o som (regra dos navegadores).
 ["pointerdown", "keydown", "touchstart"].forEach((type) => {
   document.addEventListener(type, () => { if (!soundIsOn()) unlockAudio(); }, { passive: true });
@@ -300,11 +389,14 @@ async function loadOrders() {
         showToast(fresh.length === 1 ? `Novo pedido #${fresh[0]}` : `${fresh.length} pedidos novos`);
       }
     }
+    // Cancelados: aviso grande (primeira carga só registra, não avisa).
+    const cancelledIds = new Set((data.cancelled || []).map((o) => o.id));
+    handleCancelled(data.cancelled, knownIds);
     // Pedido que saiu da lista sem ter sido por esta tela = o entregador
-    // confirmou a entrega (ou alguém cancelou em outro aparelho).
+    // confirmou a entrega.
     if (knownIds !== null) {
-      const gone = [...knownIds].filter((id) => !ids.includes(id) && !closedHere.has(id));
-      if (gone.length) showToast(gone.length === 1 ? `Pedido #${gone[0]} saiu da lista (entregue ou cancelado)` : `${gone.length} pedidos saíram da lista (entregues)`);
+      const gone = [...knownIds].filter((id) => !ids.includes(id) && !closedHere.has(id) && !cancelledIds.has(id));
+      if (gone.length) showToast(gone.length === 1 ? `Pedido #${gone[0]} saiu da lista (entregue)` : `${gone.length} pedidos saíram da lista (entregues)`);
     }
     knownIds = new Set(ids);
     [...openIds].forEach((id) => { if (!knownIds.has(id)) openIds.delete(id); });
