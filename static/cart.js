@@ -195,6 +195,7 @@ function cartOrderMessage(cart, total, checkout) {
  * momento, servidor fora do ar), o pedido continua indo pelo WhatsApp
  * normalmente — só não vai sair impresso sozinho. */
 function cartRegisterOrder(cart, checkout) {
+  cartFlag(DRINKS_OFF_KEY, false);   // pedido novo: a sugestão de bebidas volta a aparecer
   const payload = {
     // type/id/sel: a escolha detalhada (tamanho, sabores, borda...). O servidor
     // usa isso para RECALCULAR o preço pelo cardápio dele; o unit_price que o
@@ -528,3 +529,112 @@ function cartFlyToBadge(originEl, emoji) {
 }
 
 document.addEventListener("DOMContentLoaded", cartUpdateBadge);
+
+/* ---------- sugestão de bebidas + janela "adicionado ao carrinho" ---------- */
+
+const DRINKS_OFF_KEY = "rey_drinks_off";           // "Não, obrigado": some até o próximo pedido
+const ADDED_POPUP_OFF_KEY = "rey_added_popup_off"; // "Não mostrar mais" na janela
+
+function cartFlag(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem(key) === "1";
+    if (value) localStorage.setItem(key, "1"); else localStorage.removeItem(key);
+  } catch (_) { /* sem storage */ }
+  return false;
+}
+
+function cartEsc(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+}
+
+let cartMenuPromise = null;
+function cartLoadMenu() {
+  if (!cartMenuPromise) {
+    cartMenuPromise = fetch("/api/data").then((r) => r.json()).catch(() => ({ items: [] }));
+  }
+  return cartMenuPromise;
+}
+
+/* Faixa rolável de bebidas com "+ Adicionar" e "Não, obrigado". */
+async function cartMountDrinks(container, onAdded) {
+  if (!container) return;
+  container.innerHTML = "";
+  if (cartFlag(DRINKS_OFF_KEY)) return;
+  const data = await cartLoadMenu();
+  const drinks = (data.items || []).filter((i) => i.category === "bebida" && i.available !== false);
+  if (!drinks.length || cartFlag(DRINKS_OFF_KEY)) return;
+  container.innerHTML = `
+    <div class="drinks-strip">
+      <div class="drinks-head">
+        <strong>🥤 Quer uma bebida?</strong>
+        <button type="button" class="drinks-off">Não, obrigado</button>
+      </div>
+      <div class="drinks-row">${drinks.map((d) => `
+        <div class="drink-card">
+          ${d.image ? `<img src="${cartEsc(d.image)}" alt="" loading="lazy">` : `<span class="drink-emoji" aria-hidden="true">🥤</span>`}
+          <span class="drink-name">${cartEsc(d.name)}</span>
+          <span class="drink-price">${cartFormatPrice(d.price)}</span>
+          <button type="button" class="drink-add" data-id="${cartEsc(d.id)}">+ Adicionar</button>
+        </div>`).join("")}
+      </div>
+    </div>`;
+  container.onclick = (event) => {
+    if (event.target.closest(".drinks-off")) {
+      cartFlag(DRINKS_OFF_KEY, true);
+      document.querySelectorAll(".drinks-slot").forEach((el) => { el.innerHTML = ""; });
+      return;
+    }
+    const btn = event.target.closest(".drink-add");
+    if (!btn) return;
+    const d = drinks.find((x) => String(x.id) === btn.dataset.id);
+    if (!d) return;
+    cartAdd({
+      key: `item-${d.id}`, type: "item", id: d.id, name: d.name, qty: 1,
+      unit_price: Number(d.price), sel: { size_id: null, split_ids: null, borda_id: null }, pizza_count: 0,
+    });
+    cartFlyToBadge(btn, "🥤");
+    btn.textContent = "Adicionado ✓";
+    btn.classList.add("is-added");
+    setTimeout(() => { btn.textContent = "+ Adicionar"; btn.classList.remove("is-added"); }, 1200);
+    if (onAdded) onAdded(d);
+  };
+}
+
+/* Janela depois de "Adicionar": continuar comprando / ir pagar / não mostrar
+ * mais. Devolve false se o cliente desligou a janela (aí só anima o botão). */
+function cartShowAddedPopup({ name, showDrinks } = {}) {
+  if (cartFlag(ADDED_POPUP_OFF_KEY)) return false;
+  const opener = document.activeElement;
+  const overlay = document.createElement("div");
+  overlay.className = "cart-added-overlay";
+  overlay.innerHTML = `
+    <div class="cart-added-card" role="dialog" aria-modal="true" aria-labelledby="cart-added-title">
+      <svg class="cart-added-check" width="64" height="64" viewBox="0 0 90 90" fill="none" aria-hidden="true">
+        <circle cx="45" cy="45" r="38"></circle><path d="M28 46 L40 58 L64 32"></path>
+      </svg>
+      <h2 id="cart-added-title">Adicionado ao carrinho!</h2>
+      ${name ? `<p class="cart-added-name">${cartEsc(name)}</p>` : ""}
+      ${showDrinks ? `<div class="drinks-slot"></div>` : ""}
+      <div class="cart-added-actions">
+        <a href="/" class="cart-added-continue">Continuar comprando</a>
+        <a href="/carrinho" class="cart-added-pay">Ir pagar →</a>
+      </div>
+      <button type="button" class="cart-added-off">Não mostrar mais</button>
+    </div>`;
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey);
+    if (opener && opener.focus) opener.focus();
+  };
+  const onKey = (event) => { if (event.key === "Escape") close(); };
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) close();
+    else if (event.target.closest(".cart-added-off")) { cartFlag(ADDED_POPUP_OFF_KEY, true); close(); }
+  });
+  document.addEventListener("keydown", onKey);
+  document.body.appendChild(overlay);
+  if (showDrinks) cartMountDrinks(overlay.querySelector(".drinks-slot"));
+  overlay.querySelector(".cart-added-pay").focus();
+  return true;
+}

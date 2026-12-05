@@ -242,6 +242,7 @@ function renderProduct(item) {
       <button type="button" class="add-to-cart-btn" id="add-to-cart-btn" aria-label="Adicionar ao carrinho" ${soldOut ? "disabled" : ""}>${soldOut ? "Produto esgotado" : "🛒 Adicionar"}</button>
       <button type="button" class="buy-now-btn" id="buy-now-btn" ${soldOut ? "disabled" : ""}>🍕 Pedir e pagar</button>
     </div>
+    ${currentItem.category === "pizza" ? `<div class="drinks-slot" id="product-drinks"></div>` : ""}
 
     <div class="inline-checkout" id="inline-checkout" style="display:none;">
       <h2>Finalizar pedido</h2>
@@ -335,6 +336,7 @@ function renderProduct(item) {
   document.getElementById("qty-minus").addEventListener("click", () => updateQty(-1));
   document.getElementById("qty-plus").addEventListener("click", () => updateQty(1));
   document.getElementById("add-to-cart-btn").addEventListener("click", addToCart);
+  cartMountDrinks(document.getElementById("product-drinks"));
   document.getElementById("buy-now-btn").addEventListener("click", goToCartToPay);
 
   const deliverySelect = document.getElementById("buy-now-delivery");
@@ -501,7 +503,9 @@ function buildCartEntry() {
 
 function addToCart() {
   if (currentItem?.available === false) return;
-  cartAdd(buildCartEntry());
+  const entry = buildCartEntry();
+  cartAdd(entry);
+  if (cartShowAddedPopup({ name: entry.name, showDrinks: currentItem?.category !== "bebida" })) return;
 
   const btn = document.getElementById("add-to-cart-btn");
   const original = btn.textContent;
