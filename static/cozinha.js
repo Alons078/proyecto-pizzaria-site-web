@@ -170,7 +170,7 @@ function cancelAlertHTML(o) {
     <div class="kc-card" role="alertdialog" aria-modal="true" aria-labelledby="kc-title">
       <p class="kc-eyebrow">❌ PEDIDO CANCELADO</p>
       <h2 class="kc-title" id="kc-title">#${o.id} · ${escapeHTML(o.customer_name || "Sem nome")}</h2>
-      <p class="kc-type">${o.is_delivery ? "🛵 Entrega" : "🏪 Retirada"} · ${formatPrice(o.total)}</p>
+      <p class="kc-type">${orderTypeLabel(o)} · ${formatPrice(o.total)}</p>
       <p class="kc-warn">NÃO PREPARE ESTE PEDIDO</p>
       <ul class="kc-items">${items}</ul>
       ${o.is_delivery && o.address ? `<p class="kc-line"><span>Endereço</span> ${escapeHTML(o.address)}</p>` : ""}
@@ -240,8 +240,13 @@ function stepsFor(order) {
     : [
         { key: "confirmado", label: "Pedido confirmado" },
         { key: "preparando", label: "Em preparação" },
-        { key: "pronto", label: "Pronto p/ retirada" },
+        { key: "pronto", label: order.is_mesa ? "Pronto p/ servir" : "Pronto p/ retirada" },
       ];
+}
+
+function orderTypeLabel(o) {
+  if (o.is_delivery) return "🛵 Entrega";
+  return o.is_mesa ? "🍽️ Mesa" : "🏪 Retirada";
 }
 
 function stageBarHTML(order) {
@@ -258,7 +263,8 @@ function nextButtonLabel(order) {
   if (order.stage === "confirmado") return "Próxima etapa → INICIAR PREPARO";
   if (order.stage === "preparando") return "Próxima etapa → marcar como PRONTO";
   if (order.stage === "pronto") {
-    return order.is_delivery ? "Próxima etapa → SAIU PARA ENTREGA" : "Próxima etapa → ENTREGUE (retirado)";
+    if (order.is_delivery) return "Próxima etapa → SAIU PARA ENTREGA";
+    return order.is_mesa ? "Próxima etapa → ENTREGUE na mesa" : "Próxima etapa → ENTREGUE (retirado)";
   }
   return "Próxima etapa → ENTREGUE ao cliente";
 }
@@ -312,7 +318,7 @@ function orderHTML(order) {
       <span class="k-num">#${order.id}</span>
       <span class="k-who">
         <strong>${escapeHTML(order.customer_name || "Sem nome")}</strong>
-        <small>${order.is_delivery ? "🛵 Entrega" : "🏪 Retirada"}${age}</small>
+        <small>${orderTypeLabel(order)}${age}</small>
       </span>
       <span class="k-chevron">▾</span>
     </button>

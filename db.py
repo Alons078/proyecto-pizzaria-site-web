@@ -197,6 +197,17 @@ CREATE TABLE IF NOT EXISTS store_sessions (
     closed_at TEXT
 );
 
+-- Pedidos feitos pelos funcionários em /funcionarios (mesa ou retirada).
+-- O pedido em si fica em orders; aqui só a ligação com a noite da loja,
+-- para a tela dos funcionários listar "pedidos desta noite".
+CREATE TABLE IF NOT EXISTS staff_orders (
+    order_id INTEGER PRIMARY KEY,
+    store_session_id INTEGER NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_staff_orders_session ON staff_orders(store_session_id);
+
 -- Aparelhos do entregador que ativaram os avisos (push) para receber
 -- "pedido pronto" mesmo com o navegador fechado.
 CREATE TABLE IF NOT EXISTS push_subs (
@@ -1743,5 +1754,103 @@ def list_push_subs():
     conn = get_connection()
     try:
         return [r["sub_json"] for r in conn.execute("SELECT sub_json FROM push_subs").fetchall()]
+    finally:
+        conn.close()
+
+
+# ---------- código da noite dos funcionários (/funcionarios) ----------
+# Um código de 6 dígitos por NOITE (store_sessions). Muda sozinho quando a
+# loja abre de novo, então demitir alguém não exige trocar senha nenhuma.
+
+STAFF_CODE_KEY = "staff_night_code"
+
+
+def _read_staff_code(conn):
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (STAFF_CODE_KEY,)).fetchone()
+    if not row:
+        return None
+    try:
+        data = json.loads(row["value"])
+        return {"sid": int(data["sid"]), "code": str(data["code"])}
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+def get_or_create_staff_code(session_id, new_code):
+    """Código da noite `session_id`; se o guardado é de outra noite, grava new_code."""
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = _read_staff_code(conn)
+        if cur and cur["sid"] == int(session_id):
+            conn.commit()
+            return cur["code"]
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                     (STAFF_CODE_KEY, json.dumps({"sid": int(session_id), "code": new_code})))
+        conn.commit()
+        return new_code
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def set_staff_code(session_id, code):
+    """Troca o código da noite na hora (quem estava dentro sai)."""
+    conn = get_connection()
+    try:
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                     (STAFF_CODE_KEY, json.dumps({"sid": int(session_id), "code": code})))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_staff_code():
+    conn = get_connection()
+    try:
+        return _read_staff_code(conn)
+    finally:
+        conn.close()
+
+
+def insert_staff_order(order_id, session_id, label, created_at):
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO staff_orders (order_id, store_session_id, label, created_at) VALUES (?, ?, ?, ?)",
+            (order_id, session_id, label, created_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_staff_orders(session_id):
+    """Pedidos dos funcionários nesta noite, mais novos primeiro."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT o.*, s.label AS staff_label FROM staff_orders s JOIN orders o ON o.id = s.order_id "
+            "WHERE s.store_session_id = ? ORDER BY o.id DESC LIMIT 200",
+            (session_id,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = _order_row_to_dict(r)
+            d["staff_label"] = r["staff_label"]
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def staff_order_session(order_id):
+    """Noite (store_session_id) em que o funcionário fez o pedido, ou None."""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT store_session_id FROM staff_orders WHERE order_id = ?", (order_id,)).fetchone()
+        return row["store_session_id"] if row else None
     finally:
         conn.close()

@@ -7,7 +7,7 @@
 <title>Painel · Rey Pizzaria</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261205c">
+<link rel="stylesheet" href="/static/style.css?v=20261205f">
 </head>
 <body>
 
@@ -161,7 +161,7 @@
 
   <section class="panel">
     <div class="panel-heading-row"><h2>Turnos de funcionários</h2><button type="button" class="add-item-btn add-shift-btn">+ Adicionar turno</button></div>
-    <p class="login-sub">Cada turno tem sua própria senha. Compartilhe a senha só com quem estiver trabalhando naquele bloco de horário. A página de registro fica em <strong>/funcionarios</strong>.</p>
+    <p class="login-sub">Cada turno tem sua própria senha, que abre a tela da cozinha (<strong>/cozinha</strong>). Os funcionários de mesa/retirada (<strong>/funcionarios</strong>) entram com o código da noite, em "Senhas de acesso das telas".</p>
     <div id="shifts-list"></div>
   </section>
 
@@ -188,10 +188,18 @@
       </div>
     </div>
 
-    <div class="access-page-block">
+    <div class="access-page-block" id="staff-code-block">
       <h3 class="access-page-name">🧑‍🍳 Funcionários <span class="access-page-path">/funcionarios</span></h3>
-      <p class="field-hint">Também usa a senha dos turnos — a mesma que abre a tela da cozinha.</p>
-      <button type="button" class="add-item-btn goto-shifts-btn">Gerenciar senhas dos turnos ↓</button>
+      <p class="field-hint">Entram com o <strong>código da noite</strong>: muda sozinho cada vez que a loja abre e vence quando ela fecha. Mande o código só para quem trabalha hoje — quem foi demitido não recebe o novo e não entra mais.</p>
+      <div class="staff-code-box">
+        <span class="staff-code" id="staff-code">······</span>
+        <div class="staff-code-actions">
+          <button type="button" class="add-item-btn" id="staff-code-copy">Copiar</button>
+          <a class="add-item-btn" id="staff-code-wa" target="_blank" rel="noopener">Enviar no WhatsApp</a>
+          <button type="button" class="add-item-btn" id="staff-code-new">Gerar outro código</button>
+        </div>
+      </div>
+      <p class="field-hint" id="staff-code-status">Carregando...</p>
     </div>
 
     <div class="access-page-block">
@@ -207,7 +215,8 @@
   </section>
 
   <section class="panel">
-    <h2>Vendas dos funcionários</h2>
+    <h2>Vendas dos funcionários (registro antigo)</h2>
+    <p class="field-hint">Vendas do antigo "Registrar venda". Os pedidos novos de mesa/retirada entram no histórico de pedidos abaixo.</p>
     <div class="sales-stats" id="sales-stats"></div>
     <div id="sales-table-wrap"></div>
   </section>
@@ -304,6 +313,6 @@
 
 <script src="/static/live.js"></script>
 <script src="/static/novidades.js?v=20261205a"></script>
-<script src="/static/admin.js?v=20261205a"></script>
+<script src="/static/admin.js?v=20261205f"></script>
 </body>
 </html>
