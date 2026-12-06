@@ -220,8 +220,8 @@ function renderProduct(item) {
   const soldOut = item.available === false;
 
   container.innerHTML = `
-    <div class="product-image">
-      ${item.image ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">` : `<span>foto</span>`}
+    <div class="product-image${item.image ? "" : " is-empty"}">
+      ${item.image ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">` : ""}
       ${soldOut ? `<span class="sold-out-badge">Esgotado</span>` : ""}
     </div>
     <h1 class="product-title">${escapeHTML(item.name)}</h1>
@@ -239,8 +239,8 @@ function renderProduct(item) {
     </div>
 
     <div class="product-actions">
-      <button type="button" class="add-to-cart-btn" id="add-to-cart-btn" aria-label="Adicionar ao carrinho" ${soldOut ? "disabled" : ""}>${soldOut ? "Produto esgotado" : "🛒 Adicionar"}</button>
-      <button type="button" class="buy-now-btn" id="buy-now-btn" ${soldOut ? "disabled" : ""}>🍕 Pedir e pagar</button>
+      <button type="button" class="add-to-cart-btn" id="add-to-cart-btn" aria-label="Adicionar ao carrinho" ${soldOut ? "disabled" : ""}>${soldOut ? "Produto esgotado" : "Adicionar"}</button>
+      <button type="button" class="buy-now-btn" id="buy-now-btn" ${soldOut ? "disabled" : ""}>Pagar agora</button>
     </div>
     ${currentItem.category === "pizza" ? `<div class="drinks-slot" id="product-drinks"></div>` : ""}
 
@@ -466,6 +466,10 @@ function updatePriceDisplay() {
   const priceEl = document.getElementById("product-price");
   if (priceEl && currentItem) {
     priceEl.textContent = cartFormatPrice(currentUnitPrice() * currentQty);
+  }
+  const addBtn = document.getElementById("add-to-cart-btn");
+  if (addBtn && currentItem && currentItem.available !== false) {
+    addBtn.textContent = `Adicionar · ${cartFormatPrice(currentUnitPrice() * currentQty)}`;
   }
   updateBuyNowTroco();
 }

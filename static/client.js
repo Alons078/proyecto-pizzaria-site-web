@@ -27,12 +27,9 @@ function escapeHTML(value) {
 function render(data) {
   const { store, today_post, items } = data;
 
+  currentData = data;
+  document.body.classList.toggle("store-closed", !store.is_open);
   if (store.logo) {
-    const headerLogo = document.getElementById("brand-logo");
-    headerLogo.src = store.logo;
-    headerLogo.style.display = "block";
-    document.getElementById("brand-name").style.display = "none";
-
     const bigLogo = document.getElementById("logo-big");
     bigLogo.src = store.logo;
     bigLogo.style.display = "block";
@@ -42,10 +39,10 @@ function render(data) {
   const signText = document.getElementById("sign-text");
   if (store.is_open) {
     sign.className = "sign is-open";
-    signText.textContent = `ABERTO · fecha às ${store.hours.close}`;
+    signText.textContent = `Aberto agora, até as ${store.hours.close}`;
   } else {
     sign.className = "sign is-closed";
-    signText.textContent = `FECHADO · abre às ${store.hours.open}`;
+    signText.textContent = `Fechado agora. Abrimos às ${store.hours.open}`;
   }
 
   document.getElementById("post-title").textContent = today_post.title;
@@ -54,17 +51,28 @@ function render(data) {
   if (today_post.image) {
     postImage.innerHTML = `<img src="${escapeHTML(today_post.image)}" alt="${escapeHTML(today_post.title)}">`;
   } else {
-    postImage.innerHTML = `<span>espaço para foto do dia</span>`;
+    postImage.innerHTML = "";
   }
+  postImage.classList.toggle("is-empty", !today_post.image);
 
   fillInfoBar(store);
   fillPromoBanner(data.promotions || []);
   fillMaisPedidos(items, data.pizza_sizes || []);
   fillPromotions(data.promotions || [], items);
   fillGrid("pizzas-grid", items.filter((i) => i.category === "pizza"), data.pizza_sizes || []);
+  const note = document.getElementById("pizzas-note");
+  if (note) {
+    const sizes = (data.pizza_sizes || []).map((sz) => sz.name).filter(Boolean);
+    const bordas = (store.bordas || []).map((b) => b.name).filter(Boolean);
+    note.textContent = [
+      sizes.length ? `Tamanhos: ${sizes.join(", ")}.` : "",
+      "Dá para pedir meio a meio.",
+      bordas.length ? `Borda recheada de ${bordas.join(" ou ")}.` : "",
+    ].filter(Boolean).join(" ");
+  }
   // Salgados e bebidas usam cartões compactos: cabem mais na tela sem rolar tanto.
-  fillGrid("salgados-grid", items.filter((i) => i.category === "salgado"), undefined, true);
-  fillGrid("bebidas-grid", items.filter((i) => i.category === "bebida"), undefined, true);
+  fillGrid("salgados-grid", items.filter((i) => i.category === "salgado"));
+  fillGrid("bebidas-grid", items.filter((i) => i.category === "bebida"));
   fillCustomSections(data.sections || [], items);
 
   document.getElementById("foot-hours").textContent =
@@ -85,13 +93,13 @@ function fillCustomSections(sections, items) {
 
   const visible = sections.filter((section) => items.some((i) => i.category === section.category));
   holder.innerHTML = visible.map((section) => `
-    <div id="${escapeHTML(section.category)}-section" class="custom-section">
-      <h2 class="section-title reveal">${escapeHTML(section.name)}</h2>
-      <div class="grid" id="${escapeHTML(section.category)}-grid"></div>
+    <div id="${escapeHTML(section.category)}-section" class="custom-section cl-section">
+      <h2 class="section-title">${escapeHTML(section.name)}</h2>
+      <div class="menu-list" id="${escapeHTML(section.category)}-grid"></div>
     </div>`).join("");
 
   visible.forEach((section) => {
-    fillGrid(`${section.category}-grid`, items.filter((i) => i.category === section.category), undefined, true);
+    fillGrid(`${section.category}-grid`, items.filter((i) => i.category === section.category));
     if (nav) {
       const link = document.createElement("a");
       link.className = "custom-nav-link";
@@ -108,7 +116,7 @@ function fillInfoBar(store) {
   const addressEl = document.getElementById("info-address");
   if (deliveryEl) {
     deliveryEl.innerHTML = store.delivery_time
-      ? `Entrega <strong>${escapeHTML(store.delivery_time)}</strong>`
+      ? `Entrega em <strong>${escapeHTML(store.delivery_time)}</strong>`
       : "";
   }
   if (minOrderEl) {
@@ -128,8 +136,8 @@ function fillPromoBanner(promotions) {
     banner.style.display = "none";
     return;
   }
-  textEl.textContent = `${first.name} — ${formatPrice(first.price)}`;
-  banner.style.display = "block";
+  textEl.textContent = `${first.name} por ${formatPrice(first.price)}.`;
+  banner.style.display = "";
 }
 
 function fillMaisPedidos(items, pizzaSizes) {
@@ -147,10 +155,8 @@ function fillMaisPedidos(items, pizzaSizes) {
   section.classList.remove("is-empty");
   row.innerHTML = featured.map((item, index) => `
     <a class="highlight-card reveal${item.available === false ? " is-sold-out" : ""}" href="/produto/${escapeHTML(item.id)}" style="transition-delay:${Math.min(index, 8) * 70}ms">
-      <div class="thumb">
-        ${item.image ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">` : `<span>foto</span>`}
-        ${item.available === false ? `<span class="sold-out-badge">Esgotado</span>` : ""}
-      </div>
+      ${item.image ? `<div class="thumb"><img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}"></div>` : ""}
+      ${item.available === false ? `<span class="sold-out-badge">Esgotado</span>` : ""}
       <div class="name">${escapeHTML(item.name)}</div>
       <div class="price">${itemPriceLabel(item, pizzaSizes)}</div>
     </a>`).join("");
@@ -198,36 +204,52 @@ function setupScrollReveal() {
   });
 }
 
-function fillGrid(elementId, list, pizzaSizes, compact = false) {
-  const grid = document.getElementById(elementId);
-  grid.classList.toggle("grid-compact", compact);
+let currentData = null;
 
+/* Cardápio como carta: uma linha por produto (nome, descrição, preço e foto
+ * pequena só se existir). Produto sem opções (bebida, salgado...) ganha um
+ * "+" para ir direto ao carrinho. */
+function fillGrid(elementId, list, pizzaSizes) {
+  const grid = document.getElementById(elementId);
+  if (!grid) return;
   grid.innerHTML = list
-    .map((item, index) => {
+    .map((item) => {
       const soldOut = item.available === false;
+      const quick = item.category !== "pizza" && !soldOut;
       return `
-    <a class="card reveal${compact ? " card-compact" : ""}${soldOut ? " is-sold-out" : ""}" href="/produto/${escapeHTML(item.id)}" style="transition-delay:${Math.min(index, 8) * 70}ms">
-      <div class="image-slot small">
-        ${
-          item.image
-            ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">`
-            : `<span>foto</span>`
-        }
-        ${soldOut ? `<span class="sold-out-badge">Esgotado</span>` : ""}
-      </div>
-      <div class="name">${escapeHTML(item.name)}</div>
-      ${
-        item.description
-          ? `<div class="description">${escapeHTML(item.description)}</div>`
-          : ""
-      }
-      <div class="price">${itemPriceLabel(item, pizzaSizes)}</div>
-      <span class="card-cta">${soldOut ? "Esgotado no momento" : "Ver e pedir →"}</span>
-    </a>`;
+    <div class="menu-row reveal${soldOut ? " is-sold-out" : ""}">
+      <a class="menu-row-link" href="/produto/${escapeHTML(item.id)}">
+        <span class="menu-row-text">
+          <span class="name">${escapeHTML(item.name)}</span>
+          ${item.description ? `<span class="description">${escapeHTML(item.description)}</span>` : ""}
+          <span class="price">${soldOut ? "Esgotado no momento" : itemPriceLabel(item, pizzaSizes)}</span>
+        </span>
+        ${item.image ? `<span class="menu-row-img"><img src="${escapeHTML(item.image)}" alt="" loading="lazy"></span>` : ""}
+      </a>
+      ${quick ? `<button type="button" class="menu-add" data-id="${escapeHTML(item.id)}" aria-label="Adicionar ${escapeHTML(item.name)} ao carrinho">+</button>` : ""}
+    </div>`;
     })
     .join("");
-
+  grid.querySelectorAll(".menu-add").forEach((btn) => btn.addEventListener("click", () => quickAdd(Number(btn.dataset.id), btn)));
   setupScrollReveal();
+}
+
+function quickAdd(id, btn) {
+  const item = (currentData?.items || []).find((i) => Number(i.id) === id);
+  if (!item || item.available === false || !currentData.store.is_open) return;
+  cartAdd({
+    key: `item-${item.id}`,
+    type: "item",
+    id: item.id,
+    name: item.name,
+    qty: 1,
+    unit_price: Number(item.price || 0),
+    sel: { size_id: null, split_ids: null, borda_id: null },
+    pizza_count: 0,
+  });
+  btn.classList.add("is-added");
+  btn.textContent = "✓";
+  setTimeout(() => { btn.classList.remove("is-added"); btn.textContent = "+"; }, 1200);
 }
 
 loadData();
@@ -250,12 +272,14 @@ function fillPromotions(promotions, items) {
   section.style.display = "block";
   grid.innerHTML = promotions.map((promo, promoIndex) => `
     <a class="promo-card reveal" style="transition-delay:${Math.min(promoIndex, 8) * 70}ms" href="/promocao/${escapeHTML(promo.id)}">
-      <div class="image-slot small">${promo.image ? `<img src="${escapeHTML(promo.image)}" alt="${escapeHTML(promo.name)}">` : `<span>foto</span>`}</div>
-      <div class="name">${escapeHTML(promo.name)}</div>
-      ${promo.description ? `<div class="description">${escapeHTML(promo.description)}</div>` : ""}
-      ${promoSizesLabel(promo) ? `<div class="promo-sizes">${escapeHTML(promoSizesLabel(promo))}</div>` : ""}
-      <div class="promo-base-price">Preço base: ${formatPrice(promo.price)}</div>
-      <span class="card-cta">Escolher e pedir →</span>
+      ${promo.image ? `<span class="promo-card-img"><img src="${escapeHTML(promo.image)}" alt=""></span>` : ""}
+      <span class="promo-card-text">
+        <span class="name">${escapeHTML(promo.name)}</span>
+        ${promoSizesLabel(promo) ? `<span class="promo-sizes">${escapeHTML(promoSizesLabel(promo))}</span>` : ""}
+        ${promo.description ? `<span class="description">${escapeHTML(promo.description)}</span>` : ""}
+        <span class="promo-base-price">${formatPrice(promo.price)}</span>
+        <span class="card-cta">Escolher os sabores</span>
+      </span>
     </a>`).join("");
 
   setupScrollReveal();

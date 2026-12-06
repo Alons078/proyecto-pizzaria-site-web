@@ -6,18 +6,20 @@
 <link rel="icon" type="image/png" href="/static/entregador-icon-192.png">
 <title>Carrinho · Rey Pizzaria</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261205f">
+<link rel="stylesheet" href="/static/style.css?v=20261206h">
 </head>
-<body>
+<body class="cl">
 
-<header class="top">
-  <div class="brand">
-    <a href="/"><img class="brand-logo" id="brand-logo" alt="Rey Pizzaria" style="display:none;"><span id="brand-name">Rei Pizzaria</span></a>
-  </div>
+<header class="cl-top">
+  <a href="/" class="cl-brand"><img class="brand-logo" id="brand-logo" alt="" style="display:none;"><span id="brand-name">Rei Pizzaria</span></a>
+  <nav class="cl-top-links" aria-label="Seus pedidos">
+    <a href="/meus-pedidos" class="my-orders-link">Meus pedidos</a>
+    
+  </nav>
 </header>
 
 <main class="cart-page">
-  <a href="/" class="product-back">← Continuar pedindo</a>
+  <a href="/" class="product-back">← Continuar escolhendo</a>
   <h1 class="product-title">Seu carrinho</h1>
 
   <div id="cart-lines"></div>
@@ -26,11 +28,11 @@
   <div id="cart-footer"></div>
 </main>
 
-<script src="/static/cart.js?v=20261205f"></script>
+<script src="/static/cart.js?v=20261206h"></script>
 <script src="/static/live.js"></script>
 <script src="/static/vendor/qrcode.js"></script>
 <script src="/static/pix.js"></script>
-<script src="/static/carrinho.js?v=20261205c"></script>
+<script src="/static/carrinho.js?v=20261206h"></script>
 <script src="/static/assistente.js" defer></script>
 </body>
 </html>
