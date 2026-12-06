@@ -26,7 +26,10 @@ let wakeLock = null;
 let shiftBusy = false;
 let confirmId = null;         // pedido cujo "Confirmar entrega" está esperando o 2º toque
 let confirmTimer = null;
-let courierFilter = "all";    // "all" | "pronto" | "em_rota" — só filtra a lista já carregada; sobrevive aos refrescos
+let courierFilter = "all";    // "all" | "pronto" | "em_rota" | "cozinha" — só filtra a lista já carregada; sobrevive aos refrescos
+let upcoming = [];            // entregas ainda na cozinha (recebido/em preparo): sem alarme
+let cancelSeen = null;        // cancelamentos já conhecidos (null = ainda não carregou)
+const cancelAlerts = new Map();   // cancelamentos que o entregador ainda não viu
 
 function escapeHTML(value) {
   return String(value ?? "")
@@ -50,10 +53,10 @@ function setLive(ok) {
   if (!el) return;
   if (ok) {
     el.classList.remove("is-offline");
-    el.textContent = `● Ao vivo · ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    el.textContent = `atualizado às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
   } else {
     el.classList.add("is-offline");
-    el.textContent = "⚠ Sem conexão — tentando de novo...";
+    el.textContent = "sem conexão, tentando de novo";
   }
 }
 
@@ -97,8 +100,10 @@ function updateSoundButton() {
   const btn = document.getElementById("d-sound");
   if (!btn) return;
   const on = soundIsOn();
-  btn.textContent = on ? "🔊 Testar som" : "🔇 Toque para ativar o som";
+  btn.textContent = on ? "Testar o som do alarme" : "Toque para ativar o som";
   btn.classList.toggle("is-alert", !on);
+  const banner = document.getElementById("d-sound-banner");
+  if (banner) banner.hidden = on;
 }
 
 ["pointerdown", "keydown", "touchstart"].forEach((type) => {
@@ -159,7 +164,7 @@ function updateAlarmBanner() {
   }
   const ids = [...alarmIds].sort((a, b) => a - b).map((id) => `#${id}`).join(", ");
   document.getElementById("d-alarm-text").textContent =
-    alarmIds.size === 1 ? `🍕 Pedido ${ids} PRONTO na cozinha!` : `🍕 ${alarmIds.size} pedidos prontos: ${ids}`;
+    alarmIds.size === 1 ? `O pedido ${ids.replace("#", "nº ")} está pronto na cozinha.` : `${alarmIds.size} pedidos prontos na cozinha (${ids.replace(/#/g, "nº ")}).`;
   banner.style.display = "flex";
   if (document.hidden) document.title = `🍕 PRONTO ${ids}`;
 }
@@ -172,22 +177,20 @@ function maybeRepeatAlarm() {
 
 /* ---------- desenho da lista ---------- */
 
-function trocoInfo(order) {
-  if (order.payment_method !== "Dinheiro") return "";
-  const paidWith = Number(order.troco_paid_with);
-  if (Number.isFinite(paidWith) && paidWith > 0) {
-    const change = paidWith - Number(order.total || 0);
-    return change > 0
-      ? `<p class="d-money">💵 Cobrar ${formatPrice(order.total)} · cliente paga com ${formatPrice(paidWith)} → <strong>levar troco: ${formatPrice(change)}</strong></p>`
-      : `<p class="d-money">💵 Cobrar ${formatPrice(order.total)} (sem troco)</p>`;
+/* Faixa "Cobrar": o que o entregador precisa saber do pagamento, em destaque. */
+function payHTML(order) {
+  const total = `<strong>${formatPrice(order.total)}</strong>`;
+  if (order.payment_method !== "Dinheiro") {
+    const how = order.payment_method ? ` · ${escapeHTML(order.payment_method)}` : "";
+    return `<p class="dv-pay">${order.payment_method === "Pix" || order.payment_method === "Cartão" ? "Já combinado" : "Total"}${how} — ${total}</p>`;
   }
-  return `<p class="d-money">💵 Cobrar ${formatPrice(order.total)} em dinheiro</p>`;
-}
-
-function paymentLine(order) {
-  if (order.payment_method === "Dinheiro") return trocoInfo(order);
-  const label = order.payment_method ? escapeHTML(order.payment_method) : "Não informado";
-  return `<p><span>Pagamento</span> ${label} · ${formatPrice(order.total)}</p>`;
+  const paidWith = Number(order.troco_paid_with);
+  let change = "";
+  if (Number.isFinite(paidWith) && paidWith > 0) {
+    const diff = paidWith - Number(order.total || 0);
+    change = diff > 0 ? `<span class="dv-change">Paga com ${formatPrice(paidWith)}: leve <b>${formatPrice(diff)}</b> de troco.</span>` : `<span class="dv-change">Sem troco.</span>`;
+  }
+  return `<p class="dv-pay is-cash">Cobrar ${total} em dinheiro. ${change}</p>`;
 }
 
 /* O valor a cobrar pode estar errado: o preço do pedido não conferiu com o cardápio. */
@@ -216,48 +219,43 @@ function itemsSummary(order) {
 function orderHTML(order) {
   const isOpen = openIds.has(order.id);
   const isReady = order.stage === "pronto";
+  const busy = busyIds.has(order.id) ? " disabled" : "";
   const items = (order.items || []).map((it) =>
-    `<li><strong>${escapeHTML(it.qty)}x</strong> ${escapeHTML(it.name)}</li>`).join("");
+    `<li><strong>${escapeHTML(it.qty)}×</strong> ${escapeHTML(it.name)}</li>`).join("");
   const summary = itemsSummary(order);
-  const sub = isReady
-    ? `<span class="d-ready-tag">PRONTO — pegar na cozinha</span>${order.ready_min == null ? "" : ` · há ${order.ready_min} min`}`
-    : `🛵 Entrega${order.route_min == null ? "" : ` · em rota há ${order.route_min} min`}`;
+  const minutes = isReady ? order.ready_min : order.route_min;
+  const time = minutes == null ? "" : minutes < 1 ? "agora" : `há ${minutes} min`;
   const mapsUrl = order.address
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}`
     : "";
-  const button = isReady
-    ? `<button type="button" class="save-btn k-next d-pickup"${busyIds.has(order.id) ? " disabled" : ""}>🛵 Saí para entrega</button>`
+  const phone = order.customer_phone ? order.customer_phone.replace(/\D/g, "") : "";
+  const action = isReady
+    ? `<button type="button" class="dv-btn dv-btn-main d-pickup"${busy}>Saí para entrega</button>`
     : confirmId === order.id
-      ? `<div class="d-confirm-ask">
-           <button type="button" class="save-btn k-next d-confirm d-confirm-yes"${busyIds.has(order.id) ? " disabled" : ""}>✅ Sim, foi entregue</button>
-           <button type="button" class="item-toggle-all d-confirm-no"${busyIds.has(order.id) ? " disabled" : ""}>Cancelar</button>
+      ? `<div class="dv-row d-confirm-ask">
+           <button type="button" class="dv-btn dv-btn-ok d-confirm d-confirm-yes"${busy}>Sim, foi entregue</button>
+           <button type="button" class="dv-btn dv-btn-line d-confirm-no"${busy}>Cancelar</button>
          </div>`
-      : `<button type="button" class="save-btn k-next d-confirm"${busyIds.has(order.id) ? " disabled" : ""}>✅ Confirmar entrega</button>`;
+      : `<button type="button" class="dv-btn dv-btn-ok d-confirm"${busy}>Confirmar entrega</button>`;
 
   return `
-  <article class="k-order stage-${escapeHTML(order.stage)}${isOpen ? " is-open" : ""}" data-id="${order.id}">
-    <button type="button" class="k-head" aria-expanded="${isOpen}">
-      <span class="k-num">#${order.id}</span>
-      <span class="k-who">
-        <strong>${escapeHTML(order.customer_name || "Sem nome")}</strong>
-        <small>${sub}</small>
-      </span>
-      <span class="k-chevron">▾</span>
-    </button>
-    <p class="d-address">📍 ${escapeHTML(order.address || "Endereço não informado")}</p>
+  <article class="dv-order stage-${escapeHTML(order.stage)}${isOpen ? " is-open" : ""}" data-id="${order.id}">
+    <p class="dv-order-top"><span class="dv-tag">${isReady ? "Pronto na cozinha" : "Em rota"}</span>${time ? `<span class="dv-time"> · ${time}</span>` : ""}<span class="dv-num">nº ${order.id}</span></p>
+    <h3 class="dv-name">${escapeHTML(order.customer_name || "Sem nome")}</h3>
+    <p class="dv-address">${escapeHTML(order.address || "Endereço não informado")}</p>
     ${priceAlertHTML(order)}
-    <p class="d-summary">${summary.line}</p>
-    ${summary.names ? `<p class="d-items-preview">${escapeHTML(summary.names)}</p>` : ""}
-    ${mapsUrl ? `<a class="d-maps" href="${mapsUrl}" target="_blank" rel="noopener">🗺️ Abrir no Maps</a>` : ""}
-    <div class="k-body">
-      <ul class="k-items">${items}</ul>
-      <div class="k-details">
-        ${order.customer_phone ? `<p><span>Telefone</span> <a href="tel:${escapeHTML(order.customer_phone.replace(/\D/g, ""))}">${escapeHTML(order.customer_phone)}</a></p>` : ""}
-        ${order.notes ? `<p class="k-notes"><span>Observações</span> ${escapeHTML(order.notes)}</p>` : ""}
-        ${paymentLine(order)}
-      </div>
+    ${payHTML(order)}
+    <p class="dv-links">
+      ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener">Abrir no mapa</a>` : ""}
+      ${phone ? `<a href="tel:${escapeHTML(phone)}">Ligar para o cliente</a>` : ""}
+      <button type="button" class="dv-items-toggle k-head" aria-expanded="${isOpen}"><span class="dv-items-more">${isOpen ? "Esconder itens" : "Ver itens"}</span> <span class="dv-muted">(${escapeHTML(summary.line.replace(/🍕 |🧾 /g, ""))})</span></button>
+    </p>
+    <div class="dv-items k-body">
+      <ul>${items}</ul>
+      ${order.notes ? `<p class="dv-notes">“${escapeHTML(order.notes)}”</p>` : ""}
+      ${order.customer_phone ? `<p class="dv-muted dv-small">Telefone ${escapeHTML(order.customer_phone)}</p>` : ""}
     </div>
-    ${button}
+    ${action}
   </article>`;
 }
 
@@ -267,6 +265,7 @@ function updateFilterChips() {
     all: orders.length,
     pronto: orders.filter((o) => o.stage === "pronto").length,
     em_rota: orders.filter((o) => o.stage === "em_rota").length,
+    cozinha: upcoming.length,
   };
   document.querySelectorAll("#d-filter .d-chip").forEach((chip) => {
     const key = chip.dataset.filter;
@@ -280,24 +279,27 @@ function updateFilterChips() {
 function render() {
   const list = document.getElementById("d-list");
   document.getElementById("d-count").textContent = orders.length ? `(${orders.length})` : "";
+  document.title = orders.length ? `(${orders.length}) Entregador · Rey Pizzaria` : "Entregador · Rey Pizzaria";
   updateFilterChips();
+  if (courierFilter === "cozinha") { renderUpcoming(list); return; }
   if (!orders.length) {
-    list.innerHTML = `<div class="empty-items">Nenhuma entrega agora. Quando a cozinha marcar um pedido de entrega como "pronto", ele aparece aqui (com aviso sonoro).</div>`;
+    list.innerHTML = `<div class="dv-empty"><p class="dv-empty-title">Nada para entregar agora.</p><p>Quando a cozinha deixar um pedido pronto, ele aparece aqui e o alarme toca.</p></div>`;
     return;
   }
   const visible = courierFilter === "all" ? orders : orders.filter((o) => o.stage === courierFilter);
   if (!visible.length) {
-    list.innerHTML = `<div class="empty-items">${courierFilter === "pronto" ? "Nenhum pedido pronto esperando na cozinha agora." : "Nenhum pedido em rota agora."}</div>`;
+    list.innerHTML = `<div class="dv-empty"><p>${courierFilter === "pronto" ? "Nenhum pedido esperando na cozinha." : "Nenhum pedido em rota."}</p></div>`;
     return;
   }
   list.innerHTML = visible.map(orderHTML).join("");
 
-  list.querySelectorAll(".k-order").forEach((card) => {
+  list.querySelectorAll(".dv-order").forEach((card) => {
     const id = Number(card.dataset.id);
     card.querySelector(".k-head").addEventListener("click", () => {
       const open = !card.classList.contains("is-open");
       card.classList.toggle("is-open", open);
       card.querySelector(".k-head").setAttribute("aria-expanded", String(open));
+      card.querySelector(".dv-items-more").textContent = open ? "Esconder itens" : "Ver itens";
       if (open) openIds.add(id); else openIds.delete(id);
     });
     card.querySelector(".d-confirm:not(.d-confirm-yes)")?.addEventListener("click", () => askDelivery(id));
@@ -307,14 +309,62 @@ function render() {
   });
 }
 
+/* Aba "Na cozinha": só para ver o que vem por aí (sem botões, sem alarme). */
+function renderUpcoming(list) {
+  if (!upcoming.length) {
+    list.innerHTML = `<div class="dv-empty"><p>Nenhuma entrega sendo preparada agora.</p></div>`;
+    return;
+  }
+  list.innerHTML = `<p class="dv-muted dv-small dv-upcoming-note">Entregas que a cozinha ainda está fazendo. Quando ficarem prontas, passam para “Prontas” e o alarme toca.</p>` +
+    upcoming.map((o) => {
+      const summary = itemsSummary(o);
+      return `
+      <article class="dv-order dv-upcoming stage-${escapeHTML(o.stage)}">
+        <p class="dv-order-top"><span class="dv-tag">${o.stage === "preparando" ? "Em preparo" : "Recebido"}</span>${o.age_min == null ? "" : `<span class="dv-time"> · ${o.age_min < 1 ? "chegou agora" : `chegou há ${o.age_min} min`}</span>`}<span class="dv-num">nº ${o.id}</span></p>
+        <h3 class="dv-name">${escapeHTML(o.customer_name || "Sem nome")}</h3>
+        <p class="dv-address">${escapeHTML(o.address || "Endereço não informado")}</p>
+        <p class="dv-muted dv-small">${escapeHTML(summary.line.replace(/🍕 |🧾 /g, ""))}${summary.names ? ` — ${escapeHTML(summary.names)}` : ""}</p>
+      </article>`;
+    }).join("");
+}
+
+/* Aviso de entrega cancelada (sem som): fica até tocar em "Entendi". */
+function updateCancelBanner() {
+  const box = document.getElementById("d-cancel");
+  if (!box) return;
+  if (!cancelAlerts.size) { box.hidden = true; return; }
+  const list = [...cancelAlerts.values()];
+  document.getElementById("d-cancel-text").innerHTML = list.length === 1
+    ? `O pedido <strong>nº ${list[0].id}</strong> foi cancelado${list[0].customer_name ? ` (${escapeHTML(list[0].customer_name)}${list[0].address ? `, ${escapeHTML(list[0].address)}` : ""})` : ""}. Não entregue.`
+    : `${list.length} pedidos foram cancelados: ${list.map((o) => `<strong>nº ${o.id}</strong>`).join(", ")}. Não entregue.`;
+  box.hidden = false;
+}
+
+function noteCancellations(cancelled) {
+  const ids = new Set((cancelled || []).map((o) => o.id));
+  if (cancelSeen !== null) {
+    (cancelled || []).forEach((o) => {
+      if (!cancelSeen.has(o.id)) { cancelAlerts.set(o.id, o); showToast(`Pedido nº ${o.id} cancelado`); }
+    });
+  }
+  cancelSeen = cancelSeen === null ? ids : new Set([...cancelSeen, ...ids]);
+  updateCancelBanner();
+}
+
 /* ---------- servidor ---------- */
 
 function renderShift(shift) {
   const countEl = document.getElementById("d-shift-count");
   const sinceEl = document.getElementById("d-shift-since");
   if (!countEl) return;
-  countEl.textContent = shift ? shift.deliveries : 0;
-  sinceEl.textContent = shift ? `Desde as ${formatClock(shift.started_at)}` : "Nenhuma contagem aberta";
+  const n = shift ? Number(shift.deliveries) || 0 : 0;
+  countEl.textContent = n;
+  document.getElementById("d-shift-word").textContent = n === 1 ? "entrega" : "entregas";
+  sinceEl.textContent = shift ? `, desde as ${formatClock(shift.started_at)}` : "";
+  const hour = new Date().getHours();
+  document.getElementById("d-greet").textContent = hour >= 5 && hour < 12 ? "Bom dia" : hour >= 12 && hour < 18 ? "Boa tarde" : "Boa noite";
+  const feesEl = document.getElementById("d-shift-fees");
+  if (feesEl) feesEl.textContent = formatPrice(shift ? shift.fees : 0);
 }
 
 /* Hora da loja (Brasil) lida direto do texto ISO ("2026-10-13T08:51:00"),
@@ -339,6 +389,7 @@ async function loadOrders() {
       return;
     }
 
+    noteCancellations(data.cancelled);
     const ids = data.orders.map((o) => o.id);
     const readyIds = data.orders.filter((o) => o.stage === "pronto").map((o) => o.id);
     const routeIds = data.orders.filter((o) => o.stage === "em_rota").map((o) => o.id);
@@ -363,10 +414,11 @@ async function loadOrders() {
     if (confirmId !== null && !knownIds.has(confirmId)) confirmId = null;
     clearStaleNotifications(readyIds);
 
-    const signature = JSON.stringify(data.orders);
+    const signature = JSON.stringify([data.orders, data.upcoming]);
     if (signature !== lastSignature) {
       lastSignature = signature;
       orders = data.orders;
+      upcoming = data.upcoming || [];
       render();
     }
   } catch (error) {
@@ -449,7 +501,17 @@ function urlBase64ToBytes(b64) {
 const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const IS_STANDALONE = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
+let pushState = "none";
+
 function setPushUI(state, detail) {
+  pushState = state;
+  const pushBanner = document.getElementById("d-push-banner");
+  if (pushBanner) {
+    pushBanner.hidden = !(state === "ask" || state === "ios-install" || state === "error");
+    pushBanner.innerHTML = state === "ios-install"
+      ? "No iPhone, os avisos com o app fechado só funcionam com o app na tela de início. <u>Ver como</u>"
+      : "Os avisos com o app fechado estão desligados. <u>Toque aqui</u> para ativar e não perder pedido pronto.";
+  }
   const btn = document.getElementById("d-push");
   const hint = document.getElementById("d-push-hint");
   const iosHelp = document.getElementById("d-ios-help");
@@ -635,7 +697,7 @@ async function closeShift() {
     }
     if (!res.ok || !data.ok) { showToast(data.error || "Não foi possível fechar as entregas"); return; }
     await disablePush(false);   // a sessão já acabou: só cancela o aviso neste aparelho
-    showLogin(`✅ Entregas fechadas: ${data.shift.deliveries} entrega(s) nesta noite. O total já está no painel do administrador. Para começar uma nova noite, entre de novo.`);
+    showLogin(`Noite fechada: ${data.shift.deliveries} ${Number(data.shift.deliveries) === 1 ? "entrega" : "entregas"}. O total já está com o administrador. Obrigado e bom descanso.`);
   } catch (error) {
     console.error(error);
     showToast("Sem conexão — tente de novo");
@@ -658,18 +720,22 @@ function showLogin(message) {
   clearTimeout(confirmTimer);
   confirmId = null;
   knownReady = null;
+  cancelSeen = null;
+  cancelAlerts.clear();
+  updateCancelBanner();
   const msg = document.getElementById("d-closed-msg");
   msg.textContent = message || "";
   msg.style.display = message ? "block" : "none";
-  document.getElementById("d-login").style.display = "block";
+  document.getElementById("d-login").style.display = "flex";
   document.getElementById("d-board").style.display = "none";
   document.getElementById("d-logout").style.display = "none";
+  closeSheet();
 }
 
 async function showBoard() {
   document.getElementById("d-login").style.display = "none";
   document.getElementById("d-board").style.display = "block";
-  document.getElementById("d-logout").style.display = "inline-block";
+  document.getElementById("d-logout").style.display = "";
   knownIds = null;
   knownReady = null;
   lastSignature = "";
@@ -730,7 +796,35 @@ document.getElementById("d-sound").addEventListener("click", async () => {
   if (ok) playAlarmSound();
 });
 document.getElementById("d-push").addEventListener("click", () => setupPush(true));
+document.getElementById("d-push-banner").addEventListener("click", () => {
+  if (pushState === "ios-install") openSheet();   // no iPhone mostra os passos para instalar
+  setupPush(true);
+});
 document.getElementById("d-push-test").addEventListener("click", testPush);
+/* Folha de ajustes (som, avisos, sair) */
+function openSheet() {
+  document.getElementById("d-sheet").hidden = false;
+  document.getElementById("d-sheet-backdrop").hidden = false;
+  document.getElementById("d-menu-btn").setAttribute("aria-expanded", "true");
+}
+function closeSheet() {
+  document.getElementById("d-sheet").hidden = true;
+  document.getElementById("d-sheet-backdrop").hidden = true;
+  document.getElementById("d-menu-btn").setAttribute("aria-expanded", "false");
+}
+document.getElementById("d-menu-btn").addEventListener("click", openSheet);
+document.getElementById("d-sheet-close").addEventListener("click", closeSheet);
+document.getElementById("d-sheet-backdrop").addEventListener("click", closeSheet);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+document.getElementById("d-sound-banner").addEventListener("click", async () => {
+  if (await unlockAudio()) { playAlarmSound(); showToast("Som ativado"); }
+});
+
+document.getElementById("d-cancel-ok").addEventListener("click", () => {
+  cancelAlerts.clear();
+  updateCancelBanner();
+});
+
 document.getElementById("d-alarm-stop").addEventListener("click", () => {
   alarmIds.clear();
   alarmPlays = 0;

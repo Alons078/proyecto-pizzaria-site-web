@@ -6,91 +6,118 @@
 <link rel="icon" type="image/png" href="/static/entregador-icon-192.png">
 <title>Entregador · Rey Pizzaria</title>
 <link rel="manifest" href="/static/entregador.webmanifest">
-<meta name="theme-color" content="#1a1a1a">
+<meta name="theme-color" content="#121011">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Entregador">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="/static/entregador-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261205c">
+<link rel="stylesheet" href="/static/style.css?v=20261206g">
 </head>
-<body>
+<body class="dv">
 
-<header class="top">
-  <div class="brand"><span>Rey Pizzaria · Entregador</span></div>
-  <div class="admin-nav-group">
-    <button type="button" class="admin-nav admin-logout-btn" id="d-logout" style="display:none;">sair</button>
-  </div>
-</header>
-
-<main class="wrap">
-
-  <section class="panel" id="d-login">
-    <h2>Entrar como entregador</h2>
-    <p class="login-sub" id="d-closed-msg" style="display:none;"></p>
-    <p class="login-sub">Digite a senha do entregador. Se você não tem ou ela não funciona, peça ao administrador. Ao entrar, começa a contagem das entregas da noite.</p>
+<!-- ===== login ===== -->
+<main class="dv-login" id="d-login">
+  <div class="dv-login-card">
+    <span class="dv-brand">Rey Pizzaria</span>
+    <h1>Entregador</h1>
+    <p class="dv-muted">Entre para começar a noite. As entregas que você confirmar ficam contadas aqui.</p>
+    <p class="dv-note" id="d-closed-msg" style="display:none;"></p>
     <p class="login-error" id="d-login-error" style="display:none;"></p>
-    <div class="field">
-      <label>Senha do entregador</label>
-      <input type="password" id="d-password" autocomplete="off">
-    </div>
-    <button type="button" class="save-btn" id="d-login-btn">Entrar</button>
-  </section>
+    <label class="dv-field" for="d-password">Senha do entregador
+      <input type="password" id="d-password" autocomplete="current-password">
+    </label>
+    <button type="button" class="dv-btn dv-btn-main" id="d-login-btn">Entrar</button>
+    <p class="dv-muted dv-small">Não tem a senha ou ela não funciona? Peça ao administrador.</p>
+  </div>
+</main>
 
-  <section id="d-board" style="display:none;">
-    <div class="k-toolbar">
-      <h2 class="k-title">Entregas em rota <span id="d-count" class="k-count"></span></h2>
-      <span class="live-status" id="d-live">● Conectando...</span>
+<!-- ===== painel ===== -->
+<div class="dv-app" id="d-board" style="display:none;">
+  <header class="dv-top">
+    <span class="dv-brand">Rey Pizzaria</span>
+    <span class="dv-live" id="d-live">conectando...</span>
+    <button type="button" class="dv-text-btn" id="d-menu-btn" aria-expanded="false" aria-controls="d-sheet">Ajustes</button>
+  </header>
+
+  <main class="dv-main">
+    <button type="button" class="dv-sound-banner" id="d-sound-banner" hidden>
+      O som está desligado. <u>Toque aqui</u> para ouvir quando um pedido ficar pronto.
+    </button>
+
+    <button type="button" class="dv-sound-banner" id="d-push-banner" hidden>
+      Os avisos com o app fechado estão desligados. <u>Toque aqui</u> para ativar e não perder pedido pronto.
+    </button>
+
+    <div class="dv-cancel" id="d-cancel" hidden role="alert">
+      <p id="d-cancel-text"></p>
+      <button type="button" id="d-cancel-ok">Entendi</button>
     </div>
-    <div class="d-shift">
-      <div class="d-shift-info">
-        <strong>🌙 Entregas desta noite: <span id="d-shift-count">0</span></strong>
-        <small id="d-shift-since"></small>
-      </div>
-      <button type="button" class="d-close-btn" id="d-close-shift">🔒 Fechar entregas</button>
-      <div class="d-close-confirm" id="d-close-confirm" style="display:none;">
-        <p id="d-close-confirm-text"></p>
-        <div class="d-close-confirm-actions">
-          <button type="button" class="d-close-btn" id="d-close-yes">Sim, fechar</button>
-          <button type="button" class="item-toggle-all" id="d-close-no">Cancelar</button>
-        </div>
-      </div>
-    </div>
-    <div class="d-tools">
-      <button type="button" class="item-toggle-all" id="d-sound">🔇 Toque para ativar o som</button>
-      <button type="button" class="item-toggle-all" id="d-push" style="display:none;">🔔 Ativar avisos com o app fechado</button>
-      <button type="button" class="item-toggle-all" id="d-push-test" style="display:none;">🧪 Testar aviso (feche o app)</button>
-    </div>
-    <p class="field-hint" id="d-push-hint" style="display:none;"></p>
-    <div class="d-ios-help" id="d-ios-help" style="display:none;">
-      <strong>📱 No iPhone/iPad os avisos só funcionam com o app instalado:</strong>
-      <ol>
-        <li>Toque em <b>Compartilhar</b> (⬆︎) no Safari.</li>
-        <li>Escolha <b>Adicionar à Tela de Início</b>.</li>
-        <li>Abra o app pelo <b>novo ícone</b> na tela de início.</li>
-        <li>Entre de novo com a senha do entregador.</li>
-        <li>Toque em <b>Ativar avisos com o app fechado</b>.</li>
-      </ol>
-    </div>
-    <div class="d-alarm" id="d-alarm" style="display:none;">
-      <span id="d-alarm-text">🍕 Pedido pronto!</span>
+
+    <div class="dv-alarm" id="d-alarm" style="display:none;" role="alert">
+      <span id="d-alarm-text">Pedido pronto!</span>
       <button type="button" id="d-alarm-stop">Entendi</button>
     </div>
-    <p class="field-hint">A entrega mais antiga fica no topo. Quando o pedido estiver <strong>pronto</strong> você recebe um aviso; toque em <strong>Saí para entrega</strong> ao pegar e em <strong>Confirmar entrega</strong> ao entregar — a cozinha e o cliente veem na hora.</p>
-    <div class="d-filter" id="d-filter" role="group" aria-label="Filtrar entregas">
+
+    <section class="dv-night">
+      <h1 class="dv-greet" id="d-greet">Boa noite</h1>
+      <p class="dv-night-line">Você fez <strong id="d-shift-count">0</strong> <span id="d-shift-word">entregas</span> esta noite, <span id="d-shift-fees">R$ 0,00</span> em taxas<span id="d-shift-since"></span>.</p>
+    </section>
+
+    <div class="dv-tabs" id="d-filter" role="group" aria-label="Filtrar entregas">
       <button type="button" class="d-chip active" data-filter="all" aria-pressed="true">Todas <span class="d-chip-count">0</span></button>
       <button type="button" class="d-chip" data-filter="pronto" aria-pressed="false">Prontas <span class="d-chip-count">0</span></button>
       <button type="button" class="d-chip" data-filter="em_rota" aria-pressed="false">Em rota <span class="d-chip-count">0</span></button>
+      <button type="button" class="d-chip" data-filter="cozinha" aria-pressed="false">Cozinha <span class="d-chip-count">0</span></button>
     </div>
-    <div id="d-list"></div>
-  </section>
+    <span id="d-count" hidden></span>
 
-</main>
+    <div id="d-list" class="dv-list"></div>
+
+    <section class="dv-close">
+      <button type="button" class="dv-btn dv-btn-line" id="d-close-shift">Fechar as entregas da noite</button>
+      <div class="dv-close-confirm" id="d-close-confirm" style="display:none;">
+        <p id="d-close-confirm-text"></p>
+        <div class="dv-row">
+          <button type="button" class="dv-btn dv-btn-danger" id="d-close-yes">Sim, fechar</button>
+          <button type="button" class="dv-btn dv-btn-line" id="d-close-no">Cancelar</button>
+        </div>
+      </div>
+      <p class="dv-muted dv-small">A mais antiga fica em cima. Toque em “Saí para entrega” ao pegar o pedido e em “Confirmar entrega” ao entregar: a cozinha e o cliente veem na hora.</p>
+    </section>
+  </main>
+
+  <!-- ajustes (folha que sobe de baixo) -->
+  <div class="dv-sheet-backdrop" id="d-sheet-backdrop" hidden></div>
+  <section class="dv-sheet" id="d-sheet" hidden aria-label="Ajustes do entregador">
+    <div class="dv-sheet-head">
+      <strong>Ajustes</strong>
+      <button type="button" class="dv-text-btn" id="d-sheet-close">Fechar</button>
+    </div>
+    <div class="dv-sheet-body">
+      <button type="button" class="dv-setting" id="d-sound">Toque para ativar o som</button>
+      <button type="button" class="dv-setting" id="d-push" style="display:none;">Ativar avisos com o app fechado</button>
+      <button type="button" class="dv-setting" id="d-push-test" style="display:none;">Testar aviso (feche o app depois)</button>
+      <p class="dv-muted dv-small" id="d-push-hint" style="display:none;"></p>
+      <div class="dv-ios" id="d-ios-help" style="display:none;">
+        <strong>No iPhone/iPad os avisos só funcionam com o app instalado:</strong>
+        <ol>
+          <li>Toque em <b>Compartilhar</b> no Safari.</li>
+          <li>Escolha <b>Adicionar à Tela de Início</b>.</li>
+          <li>Abra o app pelo <b>novo ícone</b>.</li>
+          <li>Entre de novo com a senha do entregador.</li>
+          <li>Toque em <b>Ativar avisos com o app fechado</b>.</li>
+        </ol>
+      </div>
+      <button type="button" class="dv-setting dv-setting-danger" id="d-logout" style="display:none;">Sair deste aparelho</button>
+    </div>
+  </section>
+</div>
 
 <div class="toast" id="toast">Pedido atualizado</div>
 
 <script src="/static/live.js"></script>
-<script src="/static/entregador.js?v=20261204a"></script>
+<script src="/static/entregador.js?v=20261206g"></script>
 </body>
 </html>
