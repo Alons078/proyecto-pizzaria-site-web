@@ -7,7 +7,7 @@
 <title>Painel · Rey Pizzaria</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261206b">
+<link rel="stylesheet" href="/static/style.css?v=20261206c">
 </head>
 <body class="adm">
 
@@ -190,7 +190,15 @@
         <button type="button" data-period="all">Tudo</button>
       </div>
     </div>
+    <div class="adm-night-pick" id="pedidos-night-pick">
+      <label for="pedidos-night-select">Noite</label>
+      <select id="pedidos-night-select"></select>
+    </div>
     <p class="field-hint" id="pedidos-night-label"></p>
+    <h3 class="store-sessions-title">Resumo</h3>
+    <div class="adm-tiles" id="pedidos-resumo"></div>
+    <p class="field-hint">Só conta pedido entregue. Faturamento = produtos + taxas de entrega.</p>
+    <h3 class="store-sessions-title">Detalhe por tipo</h3>
     <div class="status-toggle" id="pedidos-delivery-toggle">
       <button type="button" data-delivery="all" class="active">Todos</button>
       <button type="button" data-delivery="Retirada no local">Retirada</button>
@@ -369,7 +377,7 @@
 
 <script src="/static/live.js"></script>
 <script src="/static/novidades.js?v=20261205a"></script>
-<script src="/static/admin.js?v=20261206b"></script>
-<script src="/static/admin-shell.js?v=20261206b"></script>
+<script src="/static/admin.js?v=20261206c"></script>
+<script src="/static/admin-shell.js?v=20261206c"></script>
 </body>
 </html>

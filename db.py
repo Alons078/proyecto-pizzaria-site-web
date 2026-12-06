@@ -1680,6 +1680,32 @@ def get_current_store_session():
         conn.close()
 
 
+def list_store_sessions_between(start_iso, end_iso):
+    """Aberturas da loja que encostam no intervalo [start, end)."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM store_sessions WHERE opened_at < ? AND (closed_at IS NULL OR closed_at > ?) ORDER BY id",
+            (end_iso, start_iso),
+        ).fetchall()
+        return [{"id": r["id"], "opened_at": r["opened_at"], "closed_at": r["closed_at"]} for r in rows]
+    finally:
+        conn.close()
+
+
+def courier_deliveries_between(start_iso, end_iso):
+    """Entregas confirmadas pelo entregador no intervalo [start, end)."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM courier_deliveries WHERE delivered_at >= ? AND delivered_at < ? ORDER BY delivered_at",
+            (start_iso, end_iso),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
 def list_store_sessions(limit=10):
     conn = get_connection()
     try:

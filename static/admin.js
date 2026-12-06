@@ -1330,6 +1330,10 @@ let pedidosPeriod = "today";
 let pedidosDeliveryFilter = "all";
 let lastPedidosOrders = [];
 let lastPedidosNight = null;
+let pedidosNight = null;          // "AAAA-MM-DD" de uma noite passada; null = a noite atual
+let lastPedidosCourier = null;
+let lastPedidosNights = [];
+let lastCurrentNight = null;
 
 const PEDIDOS_STAGE_LABELS = {
   confirmado: "Confirmado",
@@ -1345,13 +1349,19 @@ async function loadPedidosHistorico() {
   const statsEl = document.getElementById("pedidos-pizzas-stats");
   if (!tableEl) return;
   try {
-    const res = await fetch(`/api/admin/pedidos/historico?period=${pedidosPeriod}`);
+    const query = pedidosPeriod === "today" && pedidosNight ? `period=night&night=${encodeURIComponent(pedidosNight)}` : `period=${pedidosPeriod}`;
+    const res = await fetch(`/api/admin/pedidos/historico?${query}`);
     if (res.status === 401) return;
     if (!res.ok) throw new Error("Não foi possível carregar o histórico de pedidos.");
     const data = await res.json();
     lastPedidosOrders = data.orders;
     lastPedidosNight = data.night || null;
+    lastPedidosCourier = data.courier || null;
+    lastPedidosNights = data.nights || [];
+    lastCurrentNight = data.current_night || null;
+    renderNightSelect();
     renderNightLabel();
+    renderPedidosResumo();
     renderStoreSessions(data.sessions || []);
     renderPedidosTable();
     refreshPedidosStats();
@@ -1373,16 +1383,73 @@ function formatDay(value) {
 }
 
 /* Linha abaixo dos botões Noite / 7 dias / Tudo. */
+const WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+function nightName(iso) {
+  const [y, m, d] = String(iso || "").split("-").map(Number);
+  if (!y) return "";
+  return `${WEEKDAYS[new Date(y, m - 1, d).getDay()]} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+}
+
+function renderNightSelect() {
+  const pick = document.getElementById("pedidos-night-pick");
+  const select = document.getElementById("pedidos-night-select");
+  if (!pick || !select) return;
+  pick.hidden = pedidosPeriod !== "today";
+  const current = pedidosNight || lastCurrentNight;
+  select.innerHTML = lastPedidosNights.map((n) => {
+    const label = n.date === lastCurrentNight ? `Esta noite (${nightName(n.date)})` : nightName(n.date);
+    return `<option value="${escapeHTML(n.date)}"${n.date === current ? " selected" : ""}>${escapeHTML(label)} · ${n.orders} pedido${n.orders === 1 ? "" : "s"}</option>`;
+  }).join("");
+}
+
 function renderNightLabel() {
   const el = document.getElementById("pedidos-night-label");
   if (!el) return;
-  if (pedidosPeriod !== "today") { el.textContent = ""; return; }
+  if (pedidosPeriod !== "today") { el.textContent = pedidosPeriod === "week" ? "Últimos 7 dias." : "Todos os pedidos guardados."; return; }
   const n = lastPedidosNight;
-  if (!n || !n.opened_at) {
-    el.textContent = "Ainda sem registro de abertura da loja: mostrando o dia de hoje (desde 00:00).";
-    return;
-  }
-  el.textContent = `Noite de ${formatDay(n.opened_at)} · abriu ${formatClock(n.opened_at)} · ${n.closed_at ? `fechou ${formatClock(n.closed_at)}` : "em andamento"}`;
+  if (!n) { el.textContent = ""; return; }
+  if (!n.opened_at) { el.textContent = `Noite de ${nightName(n.date)} · sem abertura registrada (conta do meio-dia ao meio-dia seguinte).`; return; }
+  el.textContent = `Noite de ${nightName(n.date)} · abriu ${formatClock(n.opened_at)} · ${n.closed_at ? `fechou ${formatClock(n.closed_at)}` : "aberta agora"}`;
+}
+
+/* Resumo da noite (ou do período): só pedidos entregues. Usado aqui e na aba Hoje. */
+function pedidosResumoTiles(orders, courier) {
+  const done = orders.filter((o) => o.stage === "entregue");
+  const fees = done.reduce((sum, o) => sum + (o.delivery_type === "Entrega (delivery)" ? Number(o.delivery_fee) || 0 : 0), 0);
+  const revenue = done.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+  const pizzas = done.reduce((sum, o) => sum + (o.items || []).reduce((a, i) => a + (Number(i.pizza_count) || 0) * (Number(i.qty) || 0), 0), 0);
+  const deliveries = done.filter((o) => o.delivery_type === "Entrega (delivery)").length;
+  const open = orders.filter((o) => o.stage !== "entregue" && o.stage !== "cancelado").length;
+  const cancelled = orders.filter((o) => o.stage === "cancelado").length;
+  const byType = (t) => done.filter((o) => o.delivery_type === t).length;
+  return [
+    ["Faturamento", formatPrice(revenue), true],
+    ["Produtos vendidos", formatPrice(revenue - fees)],
+    ["Taxas de entrega", formatPrice(fees)],
+    ["Pedidos entregues", String(done.length)],
+    ["Ticket médio", formatPrice(done.length ? revenue / done.length : 0)],
+    ["Pizzas vendidas", String(pizzas)],
+    ["Entregas do entregador", String(courier ? courier.deliveries : deliveries)],
+    ["Mesa · Retirada · Entrega", `${byType("Mesa")} · ${byType("Retirada no local")} · ${deliveries}`],
+    ["Em andamento", String(open)],
+    ["Cancelados", String(cancelled)],
+  ];
+}
+
+function renderPedidosResumo() {
+  const box = document.getElementById("pedidos-resumo");
+  if (!box) return;
+  box.innerHTML = pedidosResumoTiles(lastPedidosOrders, pedidosPeriod === "today" ? lastPedidosCourier : null)
+    .map(([label, value, main]) => `<div class="adm-tile${main ? " adm-tile-main" : ""}"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong></div>`).join("");
+}
+
+/* "Relatório completo" da aba Hoje: volta para a noite atual. */
+function showCurrentNight() {
+  pedidosNight = null;
+  pedidosPeriod = "today";
+  document.querySelectorAll("#pedidos-period-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.period === "today"));
+  loadPedidosHistorico();
 }
 
 function renderStoreSessions(sessions) {
@@ -1510,9 +1577,15 @@ document.querySelectorAll("#pedidos-period-toggle button").forEach((btn) => {
     document.querySelectorAll("#pedidos-period-toggle button").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     pedidosPeriod = btn.dataset.period;
+    renderNightSelect();
     renderNightLabel();
     loadPedidosHistorico();
   });
+});
+
+document.getElementById("pedidos-night-select")?.addEventListener("change", (event) => {
+  pedidosNight = event.target.value === lastCurrentNight ? null : event.target.value;
+  loadPedidosHistorico();
 });
 
 document.getElementById("pedidos-limpar-hoje-btn")?.addEventListener("click", async () => {

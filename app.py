@@ -22,7 +22,7 @@ Variáveis de ambiente usadas em produção (configure-as no Render):
 
 from flask import Flask, jsonify, request, render_template, session, redirect, url_for, g
 from werkzeug.security import generate_password_hash, check_password_hash
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import wraps
 import os
 import uuid
@@ -2142,21 +2142,37 @@ def admin_set_courier_password():
     return jsonify({"ok": True, "has_password": True})
 
 
-def _orders_in_period(orders, period):
-    """Filtra pedidos pelo campo created_at. 'today' = a NOITE atual (da abertura
-    da loja até agora, ou até o fechamento se já fechou); sem nenhuma abertura
-    registrada ainda, cai no corte antigo (data da loja, horário de Brasil).
-    'week' = últimos 7 dias, qualquer outro valor = tudo."""
-    if period not in ("today", "week"):
+# A "noite" de trabalho vai do meio-dia ao meio-dia seguinte: a loja abre por
+# volta das 18h e fecha por volta das 2h, então abrir mais cedo ou mais tarde
+# (ou abrir/fechar à mão no meio) nunca divide nem troca a noite.
+NIGHT_CUTOFF_HOUR = 12
+
+
+def _business_date(dt):
+    return (dt - timedelta(hours=NIGHT_CUTOFF_HOUR)).date()
+
+
+def _night_bounds(night):
+    start = datetime(night.year, night.month, night.day, NIGHT_CUTOFF_HOUR)
+    return start, start + timedelta(days=1)
+
+
+def _parse_night(value):
+    try:
+        return date.fromisoformat(str(value or ""))
+    except ValueError:
+        return None
+
+
+def _orders_in_period(orders, period, night=None):
+    """Filtra pedidos pelo campo created_at. 'today' = a noite de trabalho atual;
+    'night' = a noite `night` (date); 'week' = últimos 7 dias; outro valor = tudo."""
+    if period not in ("today", "night", "week"):
         return orders
     now = db.now_store()
     upper = None
-    if period == "today":
-        window = _night_window()
-        if window:
-            cutoff, upper = window
-        else:
-            cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period in ("today", "night"):
+        cutoff, upper = _night_bounds(night or _business_date(now))
     else:
         cutoff = now - timedelta(days=7)
     result = []
@@ -2165,9 +2181,42 @@ def _orders_in_period(orders, period):
             ts = datetime.fromisoformat(o.get("created_at", ""))
         except ValueError:
             continue
-        if ts >= cutoff and (upper is None or ts <= upper):
+        if ts >= cutoff and (upper is None or ts < upper):
             result.append(o)
     return result
+
+
+def _recent_nights(orders, limit=30):
+    """Noites com pedidos ou com a loja aberta, mais novas primeiro, + quantos pedidos."""
+    counts = {}
+    for o in orders:
+        try:
+            d = _business_date(datetime.fromisoformat(o.get("created_at", "")))
+        except ValueError:
+            continue
+        if o.get("stage") != "cancelado":
+            counts[d] = counts.get(d, 0) + 1
+    for sess in db.list_store_sessions(60):
+        try:
+            counts.setdefault(_business_date(datetime.fromisoformat(sess["opened_at"])), 0)
+        except (TypeError, ValueError):
+            continue
+    counts.setdefault(_business_date(db.now_store()), 0)
+    return [{"date": d.isoformat(), "orders": counts[d]} for d in sorted(counts, reverse=True)[:limit]]
+
+
+def _night_info(night):
+    """Primeira abertura e último fechamento da loja dentro da noite."""
+    start, end = _night_bounds(night)
+    sessions = db.list_store_sessions_between(start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds"))
+    if not sessions:
+        return {"date": night.isoformat(), "opened_at": None, "closed_at": None}
+    still_open = any(not x["closed_at"] for x in sessions)
+    return {
+        "date": night.isoformat(),
+        "opened_at": min(x["opened_at"] for x in sessions),
+        "closed_at": None if still_open else max(x["closed_at"] for x in sessions),
+    }
 
 
 @app.route("/api/admin/pedidos/historico", methods=["GET"])
@@ -2178,7 +2227,18 @@ def admin_pedidos_historico():
     entrega. period: 'today' (padrão), 'week' ou 'all'."""
     period = request.args.get("period", "today")
     sync_store_session_now()   # limitado a 1x/30 s; garante a noite certa mesmo sem visitas ao site
-    orders = _orders_in_period(db.list_all_orders(), period)
+    night = _parse_night(request.args.get("night")) if period == "night" else None
+    if period == "night" and not night:
+        period = "today"
+    if period == "today":
+        night = _business_date(db.now_store())
+    all_orders = db.list_all_orders()
+    orders = _orders_in_period(all_orders, period, night)
+    courier = None
+    if night:
+        start, end = _night_bounds(night)
+        done = db.courier_deliveries_between(start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds"))
+        courier = {"deliveries": len(done), "fees": round(sum(float(d["delivery_fee"] or 0) for d in done), 2)}
 
     pizzas_por_entrega = {}
     active_orders = 0
@@ -2196,8 +2256,11 @@ def admin_pedidos_historico():
         "orders": orders[:200],
         "total_pedidos": active_orders,
         "pizzas_por_entrega": [{"delivery_type": k, "qty": v} for k, v in pizzas_por_entrega.items()],
-        # Noite atual (ou a última que fechou) e as últimas aberturas/fechamentos.
-        "night": db.get_current_store_session(),
+        # Noite escolhida (abertura/fechamento), noites para escolher e o entregador.
+        "night": _night_info(night) if night else None,
+        "current_night": _business_date(db.now_store()).isoformat(),
+        "nights": _recent_nights(all_orders),
+        "courier": courier,
         "sessions": db.list_store_sessions(10),
     })
 
