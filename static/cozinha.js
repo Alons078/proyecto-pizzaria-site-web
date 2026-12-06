@@ -807,7 +807,7 @@ document.getElementById("k-toggle-all").addEventListener("click", (event) => {
   event.target.textContent = open ? "Fechar todos" : "Abrir todos";
 });
 
-// Já está logado (admin ou turno)? Então entra direto.
+// Já está logado (admin ou cozinha)? Então entra direto.
 (async function init() {
   try {
     const res = await fetch("/api/cozinha/pedidos");

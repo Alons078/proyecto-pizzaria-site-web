@@ -164,7 +164,6 @@ function fillForm(data) {
   document.getElementById("post-title").value = today_post.title;
   document.getElementById("post-text").value = today_post.text;
   fillPromoList(data.promotions, items);
-  fillShiftList(data.shifts);
   fillSizeList(data.pizza_sizes || []);
   fillBordaList(store.bordas || []);
   fillItemList("pizzas-list", items.filter((i) => i.category === "pizza"));
@@ -936,7 +935,6 @@ function syncItemsFromDOM() {
  * os campos editados voltavam ao valor de antes, em silêncio.
  * É uma leitura "tolerante": não valida nada (a validação continua só no
  * collectForm(), que é o que roda ao clicar em Salvar). */
-const pendingShiftPasswords = {};
 
 function syncAllFromDOM() {
   if (!currentData) return;
@@ -963,17 +961,6 @@ function syncAllFromDOM() {
         return out;
       });
       return { ...existing, name: readValue(card, ".promo-name").trim(), price: parseFloat(readValue(card, ".promo-price")) || 0, description: readValue(card, ".promo-description").trim(), slots };
-    });
-  }
-
-  // Turnos (a senha digitada fica guardada à parte até salvar)
-  const shiftCards = [...document.querySelectorAll(".shift-admin-card")];
-  if (shiftCards.length) {
-    currentData.shifts = shiftCards.map((card) => {
-      const existing = currentData.shifts.find((s) => String(s.id) === String(card.dataset.shiftId)) || { id: Number(card.dataset.shiftId), password: "" };
-      const typed = readValue(card, ".shift-password");
-      if (typed) pendingShiftPasswords[card.dataset.shiftId] = typed; else delete pendingShiftPasswords[card.dataset.shiftId];
-      return { ...existing, name: readValue(card, ".shift-name").trim() };
     });
   }
 
@@ -1021,20 +1008,6 @@ function openPanelContaining(element) {
   }
 }
 
-/* Botões "Gerenciar senhas dos turnos" (dentro do resumo de senhas das
- * telas): abrem e rolam até o painel de Turnos, já que cozinha e
- * funcionários usam a mesma senha de turno em vez de uma senha própria. */
-function initAccessPagesLinks() {
-  const panels = [...document.querySelectorAll("main.wrap > .panel")];
-  const shiftsPanel = panels.find((panel) => panel.querySelector("h2")?.textContent.includes("Turnos de funcionários"));
-  if (!shiftsPanel) return;
-  document.querySelectorAll(".goto-shifts-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      openPanelContaining(shiftsPanel);
-      shiftsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  });
-}
 
 async function toggleItemAvailability(id) {
   const item = currentData.items.find((entry) => Number(entry.id) === id);
@@ -1167,50 +1140,8 @@ function addPromoSlot(card) {
   slots.appendChild(div);
 }
 
-function fillShiftList(shifts) {
-  const container = document.getElementById("shifts-list");
-  if (!shifts.length) {
-    container.innerHTML = `<div class="empty-items">Nenhum turno cadastrado. Sem turnos, ninguém consegue entrar em /funcionarios.</div>`;
-    return;
-  }
-  container.innerHTML = shifts.map((shift) => {
-    const hasPw = shift.has_password || (shift.password && shift.password !== "" && shift.password !== "__unchanged__");
-    const placeholder = hasPw
-      ? "Deixe em branco para manter a senha atual"
-      : "Senha para este turno";
-    return `
-    <div class="shift-admin-card" data-shift-id="${escapeHTML(shift.id)}">
-      <div class="row">
-        <div class="field"><label>Nome do turno</label><input type="text" class="shift-name" value="${escapeHTML(shift.name)}" placeholder="Ex.: Turno 1 (18h-19h)"></div>
-        <div class="field"><label>Senha do turno</label><input type="password" class="shift-password" value="${escapeHTML(pendingShiftPasswords[shift.id] || "")}" placeholder="${escapeHTML(placeholder)}" autocomplete="new-password"></div>
-      </div>
-      <p class="field-hint" style="font-size:0.8rem;color:var(--ink-soft);margin:0 0 8px;">${hasPw ? "Senha já definida (não é possível visualizá-la). Preencha só se quiser trocar." : "Defina uma senha para este turno."}</p>
-      <button type="button" class="delete-item-btn delete-shift-btn">Excluir turno</button>
-    </div>`;
-  }).join("");
 
-  container.querySelectorAll(".delete-shift-btn").forEach((btn) => btn.addEventListener("click", () => removeShift(btn.closest(".shift-admin-card").dataset.shiftId)));
-}
 
-function addShift() {
-  syncAllFromDOM();
-  const ids = currentData.shifts.map((s) => Number(s.id)).filter(Number.isFinite);
-  const nextId = ids.length ? Math.max(...ids) + 1 : 1;
-  currentData.shifts.push({ id: nextId, name: `Turno ${nextId}`, password: "" });
-  fillForm(currentData);
-  const card = document.querySelector(`.shift-admin-card[data-shift-id="${nextId}"]`);
-  card?.scrollIntoView({ behavior: "smooth", block: "center" });
-  card?.querySelector(".shift-name")?.focus();
-}
-
-function removeShift(id) {
-  syncAllFromDOM();
-  const shift = currentData.shifts.find((s) => String(s.id) === String(id));
-  if (!shift || !window.confirm(`Excluir o turno "${shift.name}"? Quem usa essa senha não conseguirá mais entrar em /funcionarios.`)) return;
-  delete pendingShiftPasswords[id];
-  currentData.shifts = currentData.shifts.filter((s) => String(s.id) !== String(id));
-  fillForm(currentData);
-}
 
 function fillSizeList(sizes) {
   const container = document.getElementById("sizes-list");
@@ -1873,7 +1804,6 @@ document.querySelectorAll(".status-toggle button").forEach((btn) => btn.addEvent
 document.querySelectorAll(".add-item-btn[data-category]").forEach((button) => button.addEventListener("click", () => addItem(button.dataset.category)));
 document.querySelector(".add-promo-btn")?.addEventListener("click", addPromotion);
 document.getElementById("add-section-btn")?.addEventListener("click", addSection);
-document.querySelector(".add-shift-btn")?.addEventListener("click", addShift);
 document.getElementById("add-size-btn")?.addEventListener("click", addSize);
 document.getElementById("add-borda-btn")?.addEventListener("click", addBorda);
 document.getElementById("store-logo-file").addEventListener("change", async function () {
@@ -1914,18 +1844,6 @@ function collectForm() {
     return { ...existing, name: card.querySelector(".promo-name").value.trim(), price: parseFloat(card.querySelector(".promo-price").value) || 0, image: existing?.image || "", description: card.querySelector(".promo-description").value.trim(), slots };
   });
 
-  const shifts = [...document.querySelectorAll(".shift-admin-card")].map((card) => {
-    const existing = currentData.shifts.find((s) => String(s.id) === String(card.dataset.shiftId));
-    const name = card.querySelector(".shift-name").value.trim();
-    const password = card.querySelector(".shift-password").value.trim();
-    if (!name) throw new Error("Todos os turnos precisam ter um nome.");
-    // Vacío = mantener la contraseña anterior (el servidor usa "__unchanged__")
-    const hasExisting = existing && (existing.has_password || (existing.password && existing.password !== ""));
-    if (!password && !hasExisting) {
-      throw new Error(`O turno "${name}" precisa ter uma senha.`);
-    }
-    return { ...existing, name, password: password || "__unchanged__" };
-  });
 
   const pizza_sizes = [...document.querySelectorAll("#sizes-list .size-admin-card")].map((card) => {
     const existing = (currentData.pizza_sizes || []).find((s) => String(s.id) === String(card.dataset.sizeId));
@@ -1950,7 +1868,6 @@ function collectForm() {
     items,
     revision: currentData.revision,
     promotions,
-    shifts,
     pizza_sizes,
     sections: (currentData.sections || []).map((section) => ({ id: section.id, category: section.category, name: section.name }))
   };
@@ -1963,7 +1880,6 @@ document.getElementById("save-btn").addEventListener("click", async () => {
     if (!res.ok) { let message = "O servidor recusou as alterações."; try { const result = await res.json(); message = result.error || message; } catch (_) {} throw new Error(message); }
     const saved = await res.json().catch(() => ({}));
     currentData = payload;
-    Object.keys(pendingShiftPasswords).forEach((key) => delete pendingShiftPasswords[key]);
     if (Number.isInteger(saved.revision)) currentData.revision = saved.revision;
     newItemIds.clear();
     document.querySelectorAll(".item-row").forEach(updateRowSummary);
@@ -2337,7 +2253,6 @@ setupCropper();
 initSectionNav();
 initCollapsiblePanels();
 initItemToolbars();
-initAccessPagesLinks();
 loadData();
 loadBackups();
 loadCourierStatus();
