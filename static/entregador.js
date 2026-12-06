@@ -50,10 +50,10 @@ function setLive(ok) {
   if (!el) return;
   if (ok) {
     el.classList.remove("is-offline");
-    el.textContent = `● Ao vivo · ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    el.textContent = `Ao vivo · ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
   } else {
     el.classList.add("is-offline");
-    el.textContent = "⚠ Sem conexão — tentando de novo...";
+    el.textContent = "Sem conexão, tentando de novo...";
   }
 }
 
@@ -97,8 +97,10 @@ function updateSoundButton() {
   const btn = document.getElementById("d-sound");
   if (!btn) return;
   const on = soundIsOn();
-  btn.textContent = on ? "🔊 Testar som" : "🔇 Toque para ativar o som";
+  btn.textContent = on ? "Testar o som do alarme" : "Toque para ativar o som";
   btn.classList.toggle("is-alert", !on);
+  const banner = document.getElementById("d-sound-banner");
+  if (banner) banner.hidden = on;
 }
 
 ["pointerdown", "keydown", "touchstart"].forEach((type) => {
@@ -159,7 +161,7 @@ function updateAlarmBanner() {
   }
   const ids = [...alarmIds].sort((a, b) => a - b).map((id) => `#${id}`).join(", ");
   document.getElementById("d-alarm-text").textContent =
-    alarmIds.size === 1 ? `🍕 Pedido ${ids} PRONTO na cozinha!` : `🍕 ${alarmIds.size} pedidos prontos: ${ids}`;
+    alarmIds.size === 1 ? `Pedido ${ids} pronto na cozinha` : `${alarmIds.size} pedidos prontos: ${ids}`;
   banner.style.display = "flex";
   if (document.hidden) document.title = `🍕 PRONTO ${ids}`;
 }
@@ -172,22 +174,22 @@ function maybeRepeatAlarm() {
 
 /* ---------- desenho da lista ---------- */
 
-function trocoInfo(order) {
-  if (order.payment_method !== "Dinheiro") return "";
-  const paidWith = Number(order.troco_paid_with);
-  if (Number.isFinite(paidWith) && paidWith > 0) {
-    const change = paidWith - Number(order.total || 0);
-    return change > 0
-      ? `<p class="d-money">💵 Cobrar ${formatPrice(order.total)} · cliente paga com ${formatPrice(paidWith)} → <strong>levar troco: ${formatPrice(change)}</strong></p>`
-      : `<p class="d-money">💵 Cobrar ${formatPrice(order.total)} (sem troco)</p>`;
+/* Faixa "Cobrar": o que o entregador precisa saber do pagamento, em destaque. */
+function payHTML(order) {
+  const total = formatPrice(order.total);
+  if (order.payment_method !== "Dinheiro") {
+    const label = order.payment_method ? escapeHTML(order.payment_method) : "Pagamento não informado";
+    return `<div class="dv-pay"><span>${label}</span><strong>${total}</strong></div>`;
   }
-  return `<p class="d-money">💵 Cobrar ${formatPrice(order.total)} em dinheiro</p>`;
-}
-
-function paymentLine(order) {
-  if (order.payment_method === "Dinheiro") return trocoInfo(order);
-  const label = order.payment_method ? escapeHTML(order.payment_method) : "Não informado";
-  return `<p><span>Pagamento</span> ${label} · ${formatPrice(order.total)}</p>`;
+  const paidWith = Number(order.troco_paid_with);
+  let change = "";
+  if (Number.isFinite(paidWith) && paidWith > 0) {
+    const diff = paidWith - Number(order.total || 0);
+    change = diff > 0
+      ? `<em>Cliente paga com ${formatPrice(paidWith)} · levar troco <b>${formatPrice(diff)}</b></em>`
+      : `<em>Sem troco</em>`;
+  }
+  return `<div class="dv-pay is-cash"><span>Cobrar em dinheiro</span><strong>${total}</strong>${change}</div>`;
 }
 
 /* O valor a cobrar pode estar errado: o preço do pedido não conferiu com o cardápio. */
@@ -213,51 +215,59 @@ function itemsSummary(order) {
   };
 }
 
+const ICONS = {
+  pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>',
+  phone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg>',
+  bike: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="17" r="3"></circle><circle cx="18" cy="17" r="3"></circle><path d="M6 17h6l3-7h3M9 10h4M15 10l3 7"></path></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>',
+};
+
 function orderHTML(order) {
   const isOpen = openIds.has(order.id);
   const isReady = order.stage === "pronto";
+  const busy = busyIds.has(order.id) ? " disabled" : "";
   const items = (order.items || []).map((it) =>
-    `<li><strong>${escapeHTML(it.qty)}x</strong> ${escapeHTML(it.name)}</li>`).join("");
+    `<li><strong>${escapeHTML(it.qty)}×</strong> ${escapeHTML(it.name)}</li>`).join("");
   const summary = itemsSummary(order);
-  const sub = isReady
-    ? `<span class="d-ready-tag">PRONTO — pegar na cozinha</span>${order.ready_min == null ? "" : ` · há ${order.ready_min} min`}`
-    : `🛵 Entrega${order.route_min == null ? "" : ` · em rota há ${order.route_min} min`}`;
+  const minutes = isReady ? order.ready_min : order.route_min;
+  const time = minutes == null ? "" : minutes < 1 ? "agora" : `há ${minutes} min`;
   const mapsUrl = order.address
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}`
     : "";
-  const button = isReady
-    ? `<button type="button" class="save-btn k-next d-pickup"${busyIds.has(order.id) ? " disabled" : ""}>🛵 Saí para entrega</button>`
+  const phone = order.customer_phone ? order.customer_phone.replace(/\D/g, "") : "";
+  const action = isReady
+    ? `<button type="button" class="dv-btn dv-btn-main d-pickup"${busy}>${ICONS.bike}Saí para entrega</button>`
     : confirmId === order.id
-      ? `<div class="d-confirm-ask">
-           <button type="button" class="save-btn k-next d-confirm d-confirm-yes"${busyIds.has(order.id) ? " disabled" : ""}>✅ Sim, foi entregue</button>
-           <button type="button" class="item-toggle-all d-confirm-no"${busyIds.has(order.id) ? " disabled" : ""}>Cancelar</button>
+      ? `<div class="dv-row d-confirm-ask">
+           <button type="button" class="dv-btn dv-btn-ok d-confirm d-confirm-yes"${busy}>${ICONS.check}Sim, foi entregue</button>
+           <button type="button" class="dv-btn dv-btn-line d-confirm-no"${busy}>Cancelar</button>
          </div>`
-      : `<button type="button" class="save-btn k-next d-confirm"${busyIds.has(order.id) ? " disabled" : ""}>✅ Confirmar entrega</button>`;
+      : `<button type="button" class="dv-btn dv-btn-ok d-confirm"${busy}>${ICONS.check}Confirmar entrega</button>`;
 
   return `
-  <article class="k-order stage-${escapeHTML(order.stage)}${isOpen ? " is-open" : ""}" data-id="${order.id}">
-    <button type="button" class="k-head" aria-expanded="${isOpen}">
-      <span class="k-num">#${order.id}</span>
-      <span class="k-who">
-        <strong>${escapeHTML(order.customer_name || "Sem nome")}</strong>
-        <small>${sub}</small>
-      </span>
-      <span class="k-chevron">▾</span>
-    </button>
-    <p class="d-address">📍 ${escapeHTML(order.address || "Endereço não informado")}</p>
-    ${priceAlertHTML(order)}
-    <p class="d-summary">${summary.line}</p>
-    ${summary.names ? `<p class="d-items-preview">${escapeHTML(summary.names)}</p>` : ""}
-    ${mapsUrl ? `<a class="d-maps" href="${mapsUrl}" target="_blank" rel="noopener">🗺️ Abrir no Maps</a>` : ""}
-    <div class="k-body">
-      <ul class="k-items">${items}</ul>
-      <div class="k-details">
-        ${order.customer_phone ? `<p><span>Telefone</span> <a href="tel:${escapeHTML(order.customer_phone.replace(/\D/g, ""))}">${escapeHTML(order.customer_phone)}</a></p>` : ""}
-        ${order.notes ? `<p class="k-notes"><span>Observações</span> ${escapeHTML(order.notes)}</p>` : ""}
-        ${paymentLine(order)}
-      </div>
+  <article class="dv-order stage-${escapeHTML(order.stage)}${isOpen ? " is-open" : ""}" data-id="${order.id}">
+    <div class="dv-order-top">
+      <span class="dv-tag">${isReady ? "Pronto · pegar na cozinha" : "Em rota"}</span>
+      <span class="dv-time">${time}</span>
+      <span class="dv-num">#${order.id}</span>
     </div>
-    ${button}
+    <h3 class="dv-name">${escapeHTML(order.customer_name || "Sem nome")}</h3>
+    <p class="dv-address">${escapeHTML(order.address || "Endereço não informado")}</p>
+    ${priceAlertHTML(order)}
+    ${payHTML(order)}
+    <div class="dv-row dv-quick">
+      ${mapsUrl ? `<a class="dv-btn dv-btn-line" href="${mapsUrl}" target="_blank" rel="noopener">${ICONS.pin}Abrir no Maps</a>` : ""}
+      ${phone ? `<a class="dv-btn dv-btn-line" href="tel:${escapeHTML(phone)}">${ICONS.phone}Ligar</a>` : ""}
+    </div>
+    <button type="button" class="dv-items-toggle k-head" aria-expanded="${isOpen}">
+      <span>${escapeHTML(summary.line.replace(/🍕 |🧾 /g, ""))}</span><span class="dv-items-more">${isOpen ? "Esconder" : "Ver itens"}</span>
+    </button>
+    <div class="dv-items k-body">
+      <ul>${items}</ul>
+      ${order.notes ? `<p class="dv-notes"><span>Observações</span> ${escapeHTML(order.notes)}</p>` : ""}
+      ${order.customer_phone ? `<p class="dv-muted dv-small">Telefone: ${escapeHTML(order.customer_phone)}</p>` : ""}
+    </div>
+    ${action}
   </article>`;
 }
 
@@ -280,24 +290,26 @@ function updateFilterChips() {
 function render() {
   const list = document.getElementById("d-list");
   document.getElementById("d-count").textContent = orders.length ? `(${orders.length})` : "";
+  document.title = orders.length ? `(${orders.length}) Entregador · Rey Pizzaria` : "Entregador · Rey Pizzaria";
   updateFilterChips();
   if (!orders.length) {
-    list.innerHTML = `<div class="empty-items">Nenhuma entrega agora. Quando a cozinha marcar um pedido de entrega como "pronto", ele aparece aqui (com aviso sonoro).</div>`;
+    list.innerHTML = `<div class="dv-empty"><strong>Nenhuma entrega agora</strong><span>Quando a cozinha marcar um pedido de entrega como pronto, ele aparece aqui com alarme.</span></div>`;
     return;
   }
   const visible = courierFilter === "all" ? orders : orders.filter((o) => o.stage === courierFilter);
   if (!visible.length) {
-    list.innerHTML = `<div class="empty-items">${courierFilter === "pronto" ? "Nenhum pedido pronto esperando na cozinha agora." : "Nenhum pedido em rota agora."}</div>`;
+    list.innerHTML = `<div class="dv-empty"><span>${courierFilter === "pronto" ? "Nenhum pedido pronto esperando na cozinha agora." : "Nenhum pedido em rota agora."}</span></div>`;
     return;
   }
   list.innerHTML = visible.map(orderHTML).join("");
 
-  list.querySelectorAll(".k-order").forEach((card) => {
+  list.querySelectorAll(".dv-order").forEach((card) => {
     const id = Number(card.dataset.id);
     card.querySelector(".k-head").addEventListener("click", () => {
       const open = !card.classList.contains("is-open");
       card.classList.toggle("is-open", open);
       card.querySelector(".k-head").setAttribute("aria-expanded", String(open));
+      card.querySelector(".dv-items-more").textContent = open ? "Esconder" : "Ver itens";
       if (open) openIds.add(id); else openIds.delete(id);
     });
     card.querySelector(".d-confirm:not(.d-confirm-yes)")?.addEventListener("click", () => askDelivery(id));
@@ -314,7 +326,9 @@ function renderShift(shift) {
   const sinceEl = document.getElementById("d-shift-since");
   if (!countEl) return;
   countEl.textContent = shift ? shift.deliveries : 0;
-  sinceEl.textContent = shift ? `Desde as ${formatClock(shift.started_at)}` : "Nenhuma contagem aberta";
+  sinceEl.textContent = shift ? `desde as ${formatClock(shift.started_at)}` : "nenhuma contagem aberta";
+  const feesEl = document.getElementById("d-shift-fees");
+  if (feesEl) feesEl.textContent = formatPrice(shift ? shift.fees : 0);
 }
 
 /* Hora da loja (Brasil) lida direto do texto ISO ("2026-10-13T08:51:00"),
@@ -661,15 +675,16 @@ function showLogin(message) {
   const msg = document.getElementById("d-closed-msg");
   msg.textContent = message || "";
   msg.style.display = message ? "block" : "none";
-  document.getElementById("d-login").style.display = "block";
+  document.getElementById("d-login").style.display = "flex";
   document.getElementById("d-board").style.display = "none";
   document.getElementById("d-logout").style.display = "none";
+  closeSheet();
 }
 
 async function showBoard() {
   document.getElementById("d-login").style.display = "none";
   document.getElementById("d-board").style.display = "block";
-  document.getElementById("d-logout").style.display = "inline-block";
+  document.getElementById("d-logout").style.display = "";
   knownIds = null;
   knownReady = null;
   lastSignature = "";
@@ -731,6 +746,25 @@ document.getElementById("d-sound").addEventListener("click", async () => {
 });
 document.getElementById("d-push").addEventListener("click", () => setupPush(true));
 document.getElementById("d-push-test").addEventListener("click", testPush);
+/* Folha de ajustes (som, avisos, sair) */
+function openSheet() {
+  document.getElementById("d-sheet").hidden = false;
+  document.getElementById("d-sheet-backdrop").hidden = false;
+  document.getElementById("d-menu-btn").setAttribute("aria-expanded", "true");
+}
+function closeSheet() {
+  document.getElementById("d-sheet").hidden = true;
+  document.getElementById("d-sheet-backdrop").hidden = true;
+  document.getElementById("d-menu-btn").setAttribute("aria-expanded", "false");
+}
+document.getElementById("d-menu-btn").addEventListener("click", openSheet);
+document.getElementById("d-sheet-close").addEventListener("click", closeSheet);
+document.getElementById("d-sheet-backdrop").addEventListener("click", closeSheet);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+document.getElementById("d-sound-banner").addEventListener("click", async () => {
+  if (await unlockAudio()) { playAlarmSound(); showToast("Som ativado"); }
+});
+
 document.getElementById("d-alarm-stop").addEventListener("click", () => {
   alarmIds.clear();
   alarmPlays = 0;
