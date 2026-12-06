@@ -221,7 +221,7 @@ function renderProduct(item) {
 
   container.innerHTML = `
     <div class="product-image">
-      ${item.image ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">` : `<span>foto</span>`}
+      ${item.image ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">` : `<span class="ph-icon ph-${currentItem && currentItem.category === "bebida" ? "bebida" : currentItem && currentItem.category === "salgado" ? "salgado" : "pizza"}" aria-hidden="true"></span>`}
       ${soldOut ? `<span class="sold-out-badge">Esgotado</span>` : ""}
     </div>
     <h1 class="product-title">${escapeHTML(item.name)}</h1>

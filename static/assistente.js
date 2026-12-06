@@ -28,7 +28,7 @@
   ];
   const CATEGORY_LABELS = { pizza: "Pizzas", salgado: "Salgados", bebida: "Bebidas" };
   const CATEGORY_ANCHORS = { pizza: "pizzas-section", salgado: "salgados-section", bebida: "bebidas-section" };
-  const QUICK_REPLIES = ["Está aberto?", "Cardápio", "Promoções", "Taxa de entrega", "Pagamento", "Recomendar"];
+  const QUICK_REPLIES = ["O que tem nas pizzas?", "Recomendar", "Promoções", "Está aberto?", "Taxa de entrega", "Pagamento", "Como pedir"];
 
   const MENU_MAX_AGE_MS = 60 * 1000;
   const HOURS_MAX_AGE_MS = 15 * 1000;
@@ -46,6 +46,9 @@
     "tambem mais algum alguma ter ser esta estao oi ola bom dia tarde noite favor " +
     "broto media grande familia gigante disponivel disponiveis existe existem opcao opcoes cardapio sobre saber pedir pedido"
   ).split(" "));
+
+  // Palavras de "o que vai na pizza" que não servem para achar o produto.
+  const INGREDIENT_WORDS = new Set(["ingrediente", "ingredientes", "leva", "levam", "vai", "vem", "dentro", "recheio", "feita", "feito", "composicao"]);
 
   // Gostos: palavras do pedido (sem acento) -> trechos que procuramos no nome/descrição dos produtos.
   const TASTES = [
@@ -198,7 +201,8 @@
   function replyGreeting(menu) {
     const name = storeOf(menu).name || "nossa pizzaria";
     return {
-      text: `Oi! 👋 Eu sou o assistente da ${name}. Posso ajudar com cardápio, promoções, entrega, pagamento e horário. O que você procura?`,
+      text: `Oi! 👋 Eu sou o assistente da ${name}. Posso te ajudar a escolher (sei o que vai em cada pizza), ver promoções, entrega, pagamento e horário. O que você procura?`,
+      actions: [{ label: "O que tem nas pizzas?", ask: "o que tem nas pizzas" }, { label: "Me recomende uma", ask: "recomendar" }],
     };
   }
 
@@ -379,7 +383,7 @@
         text = `${item.name} está esgotado no momento. 😕`;
       } else {
         text = found.full ? `Temos sim! ${item.name}.` : `Não achei exatamente isso, mas temos: ${item.name}.`;
-        if (item.description) text += `\n${item.description}`;
+        if (item.description) text += `\nIngredientes: ${item.description}`;
         text += item.category === "pizza" && sizes.length
           ? "\n" + sizes.map((s) => `• ${s.name}: ${money(pizzaPrice(item, s, sizes))}`).join("\n")
           : `\nPreço: ${money(item.price)}.`;
@@ -389,6 +393,57 @@
     return {
       text: found.full ? "Encontrei estas opções:" : "Não achei exatamente isso, mas estas são parecidas:",
       rows: list.map((i) => itemRow(i, sizes)),
+      order: true,
+    };
+  }
+
+  /* ---------- ingredientes (o campo "descrição" de cada produto no admin) ---------- */
+
+  const INGREDIENT_RE = /(ingrediente|o que (tem|vai|leva|vem) (n[ao]s?|dentro|em)\b|que leva|leva o que|vem com o que|recheio|feit[ao] com|composicao|do que e feit)/;
+
+  function pizzasWithIngredients(menu) {
+    return itemsOf(menu).filter((i) => i.category === "pizza" && isAvailable(i) && String(i.description || "").trim());
+  }
+
+  function replyIngredients(menu, text) {
+    const sizes = sizesOf(menu);
+    const found = searchItems(text, menu, INGREDIENT_WORDS);
+    if (found.items.length === 1 || (found.items.length && found.full)) {
+      const item = found.items[0];
+      const desc = String(item.description || "").trim();
+      return {
+        text: desc
+          ? `${item.name} leva: ${desc}.`.replace(/\.\.$/, ".")
+          : `Ainda não cadastramos os ingredientes da ${item.name}. Pergunte pelo WhatsApp que a gente responde.`,
+        rows: isAvailable(item) ? [itemRow(item, sizes)] : [],
+        actions: desc ? [] : [whatsappAction(menu, `Olá! O que vai na ${item.name}?`)].filter(Boolean),
+        order: true,
+      };
+    }
+    const list = pizzasWithIngredients(menu);
+    if (!list.length) {
+      const whats = whatsappAction(menu, "Olá! Quais são os ingredientes das pizzas?");
+      return { text: "Os ingredientes das pizzas ainda não foram cadastrados. Pergunte pelo WhatsApp que a gente responde rapidinho.", actions: whats ? [whats] : [] };
+    }
+    return {
+      text: "O que vai em cada pizza (toque para pedir):",
+      rows: list.slice(0, 12).map((i) => ({ title: i.name, sub: i.description, href: `/produto/${i.id}`, cta: "Pedir" })),
+      actions: list.length > 12 ? [{ label: "Ver todas as pizzas", href: "/#pizzas-section" }] : [],
+      order: true,
+    };
+  }
+
+  // "sem cebola", "pizza sem carne": pizzas cujos ingredientes não têm isso.
+  function replyWithout(menu, word) {
+    const sizes = sizesOf(menu);
+    const list = pizzasWithIngredients(menu);
+    if (!list.length) return replyIngredients(menu, "");
+    const ok = list.filter((i) => !norm(i.description).split(" ").some((w) => sameWord(word, w)));
+    if (!ok.length) return { text: `Todas as pizzas cadastradas levam ${word}. Você pode pedir sem ${word} na observação do carrinho.` };
+    return {
+      text: `Pizzas sem ${word} nos ingredientes:`,
+      rows: ok.slice(0, MAX_LIST_ROWS).map((i) => ({ title: i.name, sub: `${i.description} · ${priceLabel(i, sizes)}`, href: `/produto/${i.id}`, cta: "Pedir" })),
+      note: `Também dá para pedir sem ${word} na observação do carrinho.`,
       order: true,
     };
   }
@@ -491,8 +546,13 @@
     }
 
     const rule = RULES.find((r) => r.re.test(t) && !(r.skipIfProduct && searchItems(t, data, TASTE_WORDS).items.length));
+    const without = t.match(/\bsem ([a-z]{3,})/);
     let reply = null;
-    if (rule) {
+    if (INGREDIENT_RE.test(t)) {
+      reply = replyIngredients(data, t);
+    } else if (without && !/^(borda|troco|taxa|entrega|frete|pressa)$/.test(without[1])) {
+      reply = replyWithout(data, without[1]);
+    } else if (rule) {
       reply = await rule.run(data);
     } else {
       const found = searchItems(t, data, TASTE_WORDS);
@@ -532,7 +592,8 @@
     return node;
   }
 
-  const fab = make("button", "rpa-fab", "💬");
+  const fab = make("button", "rpa-fab");
+  fab.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5z"></path><path d="M8 9.5h8M8 12.5h5"></path></svg><span class="rpa-fab-label">Ajuda com o pedido</span>';
   fab.type = "button";
   fab.setAttribute("aria-label", "Abrir assistente virtual");
   fab.setAttribute("aria-expanded", "false");
@@ -546,7 +607,7 @@
 
   const head = make("header", "rpa-head");
   const headText = make("div", "rpa-head-text");
-  headText.append(make("strong", "rpa-title", "Assistente virtual"), make("span", "rpa-subtitle", "Tire dúvidas e peça mais rápido"));
+  headText.append(make("strong", "rpa-title", "Ajuda com o pedido"), make("span", "rpa-subtitle", "Tire dúvidas e peça mais rápido"));
   const closeBtn = make("button", "rpa-close", "×");
   closeBtn.type = "button";
   closeBtn.setAttribute("aria-label", "Fechar assistente");
@@ -753,7 +814,25 @@
     lift();
   }
 
+  /* Convite discreto (uma vez por visita): mostra que o assistente sabe ajudar. */
+  const NUDGE_KEY = "rey_assistant_nudge_v1";
+  const nudge = make("div", "rpa-nudge");
+  nudge.hidden = true;
+  const nudgeText = make("button", "rpa-nudge-text", "Quer ajuda para escolher? Eu sei o que vai em cada pizza.");
+  nudgeText.type = "button";
+  const nudgeClose = make("button", "rpa-nudge-close", "×");
+  nudgeClose.type = "button";
+  nudgeClose.setAttribute("aria-label", "Dispensar");
+  nudge.append(nudgeText, nudgeClose);
+  const hideNudge = () => { nudge.hidden = true; try { sessionStorage.setItem(NUDGE_KEY, "1"); } catch (_) { /* ok */ } };
+  nudgeText.addEventListener("click", () => { hideNudge(); open(); });
+  nudgeClose.addEventListener("click", hideNudge);
+  fab.addEventListener("click", hideNudge);
+  let nudgeSeen = false;
+  try { nudgeSeen = sessionStorage.getItem(NUDGE_KEY) === "1"; } catch (_) { nudgeSeen = true; }
+  if (!nudgeSeen) setTimeout(() => { if (panel.hidden && !fab.hidden) nudge.hidden = false; }, 7000);
+
   restore();
   document.body.classList.add("rpa-on");
-  document.body.append(fab, panel);
+  document.body.append(fab, nudge, panel);
 })();

@@ -4120,3 +4120,25 @@ body.dv { min-height: 100vh; }
 .dv-upcoming.stage-preparando .dv-tag { color: var(--queijo); }
 .dv-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; overflow: visible; }
 .dv-tabs .d-chip { font-size: 15px; text-align: center; }
+
+
+/* ---------- ícones (sem emojis) e assistente mais visível ---------- */
+.ph-icon { display: block; width: 46%; max-width: 120px; aspect-ratio: 1; margin: auto; background: center / contain no-repeat; opacity: 0.85; }
+.image-slot:has(.ph-icon), .thumb:has(.ph-icon), .product-image:has(.ph-icon) { display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 40%, rgba(255, 122, 61, 0.12), rgba(255, 122, 61, 0.02) 70%); }
+.ph-pizza { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%20fill%3D%22none%22%20stroke%3D%22%23ff7a3d%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M32%208%20L56%2050%20Q32%2060%208%2050%20Z%22/%3E%3Cpath%20d%3D%22M12%2043%20Q32%2052%2052%2043%22/%3E%3Ccircle%20cx%3D%2230%22%20cy%3D%2226%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2238%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%2238%22%20cy%3D%2239%22%20r%3D%223.2%22/%3E%3C/svg%3E"); }
+.ph-bebida { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%20fill%3D%22none%22%20stroke%3D%22%23ff7a3d%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M18%2018h28l-3.5%2036a3%203%200%200%201-3%202.7H24.5a3%203%200%200%201-3-2.7Z%22/%3E%3Cpath%20d%3D%22M20%2030h24%22/%3E%3Cpath%20d%3D%22M34%2018%2038%206h8%22/%3E%3C/svg%3E"); }
+.ph-salgado { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%20fill%3D%22none%22%20stroke%3D%22%23ff7a3d%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M32%208c-4%206-16%2020-16%2032a16%2016%200%200%200%2032%200C48%2028%2036%2014%2032%208Z%22/%3E%3Cpath%20d%3D%22M24%2042c3%203%2013%203%2016%200%22/%3E%3C/svg%3E"); }
+.ph-outro { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%20fill%3D%22none%22%20stroke%3D%22%23ff7a3d%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2234%22%20r%3D%2220%22/%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2234%22%20r%3D%2212%22/%3E%3Cpath%20d%3D%22M8%2014v10M12%2014v10M10%2024v26M54%2014c-4%200-6%206-6%2012h6v24%22/%3E%3C/svg%3E"); }
+.ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; vertical-align: middle; }
+.my-orders-link, .cart-link { display: inline-flex; align-items: center; gap: 6px; }
+.cart-link .ic { width: 26px; height: 26px; }
+
+.rpa-fab { width: auto !important; height: 52px !important; padding: 0 18px 0 14px; gap: 8px; border-radius: 26px !important; font: 600 15px var(--font-body) !important; }
+.rpa-fab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 380px) { .rpa-fab-label { display: none; } .rpa-fab { width: 52px !important; padding: 0 !important; justify-content: center; } }
+.rpa-nudge { position: fixed; right: 16px; bottom: calc(80px + var(--rpa-lift, 0px) + env(safe-area-inset-bottom, 0px)); z-index: 199; max-width: 260px; display: flex; align-items: flex-start; gap: 4px; padding: 12px 8px 12px 14px; border-radius: 14px 14px 4px 14px; background: var(--ink); color: #1a0f08; box-shadow: 0 10px 28px var(--shadow); animation: rpa-pop 0.25s ease-out; }
+.rpa-nudge[hidden] { display: none; }
+.rpa-nudge-text { flex: 1; padding: 0; border: 0; background: none; color: inherit; font: 500 14px/1.4 var(--font-body); text-align: left; cursor: pointer; }
+.rpa-nudge-close { width: 28px; height: 28px; border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; opacity: 0.6; }
+@keyframes rpa-pop { from { transform: translateY(8px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .rpa-nudge { animation: none; } }
