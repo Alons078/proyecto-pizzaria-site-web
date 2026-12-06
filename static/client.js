@@ -188,15 +188,20 @@ let revealObserver = null;
 function setupScrollReveal() {
   const els = document.querySelectorAll(".reveal:not(.is-observed)");
   if (!("IntersectionObserver" in window)) {
-    els.forEach((el) => el.classList.add("is-visible", "is-observed"));
+    els.forEach((el) => el.classList.add("is-visible", "is-observed", "is-revealed"));
     return;
   }
   if (!revealObserver) {
     revealObserver = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
-        if (entry.isIntersecting) entry.target.classList.add("is-visible");
+        if (!entry.isIntersecting) return;
+        const el = entry.target;
+        el.classList.add("is-visible");
+        revealObserver.unobserve(el);
+        // Terminada a entrada, o hover do cartão responde sem atraso.
+        setTimeout(() => el.classList.add("is-revealed"), 1400);
       });
-    }, { threshold: 0.12 });
+    }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
   }
   els.forEach((el) => {
     el.classList.add("is-observed");

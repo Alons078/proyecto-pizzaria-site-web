@@ -2120,8 +2120,28 @@ h2.panel-toggle-heading {
 
 .reveal {
   opacity: 0;
-  transform: translateY(14px);
-  transition: opacity 0.6s ease, transform 0.6s ease;
+  transform: translateY(18px);
+  transition: opacity 0.7s cubic-bezier(0.16, 0.84, 0.44, 1), transform 0.7s cubic-bezier(0.16, 0.84, 0.44, 1);
+}
+
+/* Depois de aparecer, o cartão volta à transição curta (sem atraso) do hover. */
+.card.reveal.is-revealed,
+.highlight-card.reveal.is-revealed,
+.promo-card.reveal.is-revealed {
+  transition: transform 0.2s ease, border-color 0.2s ease;
+  transition-delay: 0s !important;
+}
+.card.reveal.is-revealed:hover { transform: translateY(-2px); }
+.highlight-card.reveal.is-revealed:hover { transform: translateY(-4px); }
+
+/* Ao tocar numa categoria, o título para logo abaixo do menu fixo. */
+#mais-pedidos-section, #promos-section, #pizzas-section,
+#salgados-section, #bebidas-section, .custom-section { scroll-margin-top: 64px; }
+
+.cat-nav { scroll-behavior: smooth; }
+
+@media (prefers-reduced-motion: reduce) {
+  html, .cat-nav { scroll-behavior: auto; }
 }
 
 .reveal.is-visible { opacity: 1; transform: none; }
