@@ -245,6 +245,46 @@ window.onPedidosLoaded = () => {
 
 document.querySelector('[data-goto="relatorios"][data-sub="Pedidos"]')?.addEventListener("click", () => showCurrentNight());
 
+/* ---------- sugestão de ingredientes (só preenche o que está vazio; nada é salvo sem "Salvar") ---------- */
+
+const ADM_INGREDIENTS = {
+  "marguerita": "Molho de tomate, mussarela, tomate, manjericão e orégano",
+  "margherita": "Molho de tomate, mussarela, tomate, manjericão e orégano",
+  "calabresa": "Molho de tomate, mussarela, calabresa fatiada, cebola e orégano",
+  "mussarela": "Molho de tomate, mussarela, tomate e orégano",
+  "atum": "Molho de tomate, mussarela, atum, cebola e orégano",
+  "sardinha": "Molho de tomate, mussarela, sardinha, cebola e orégano",
+  "banana com canela": "Mussarela, banana, açúcar e canela",
+  "chocolate": "Chocolate ao leite e granulado",
+  "4 queijos": "Molho de tomate, mussarela, provolone, parmesão, catupiry e orégano",
+  "quatro queijos": "Molho de tomate, mussarela, provolone, parmesão, catupiry e orégano",
+  "portuguesa": "Molho de tomate, mussarela, presunto, ovo, cebola, ervilha, azeitona e orégano",
+  "mista": "Molho de tomate, mussarela, presunto e orégano",
+  "doce de leite": "Doce de leite e coco ralado",
+  "frango com catupiry": "Molho de tomate, frango desfiado, catupiry e orégano",
+  "carne seca": "Molho de tomate, mussarela, carne seca desfiada, cebola e catupiry",
+  "bacon com ovos": "Molho de tomate, mussarela, bacon, ovo e orégano",
+};
+
+document.getElementById("suggest-ingredients-btn")?.addEventListener("click", () => {
+  let filled = 0;
+  const missing = [];
+  document.querySelectorAll("#pizzas-list .item-row").forEach((row) => {
+    const box = row.querySelector(".item-description");
+    if (!box || box.value.trim()) return;
+    const name = normalizeSearch(row.querySelector(".item-name-input")?.value).replace(/^pizza\s+/, "");
+    const suggestion = ADM_INGREDIENTS[name];
+    if (!suggestion) { missing.push(row.querySelector(".item-name-input")?.value || ""); return; }
+    box.value = suggestion;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    row.classList.add("is-open");
+    filled += 1;
+  });
+  showToast(filled
+    ? `${filled} pizza(s) preenchidas. Confira, ajuste e toque em Salvar.${missing.length ? ` Sem sugestão: ${missing.join(", ")}.` : ""}`
+    : missing.length ? `Sem sugestão para: ${missing.join(", ")}. Escreva à mão.` : "Todas as pizzas já têm ingredientes.");
+});
+
 /* ---------- começo ---------- */
 
 admShowView((() => { try { return localStorage.getItem(ADM_VIEW_KEY) || "hoje"; } catch (_) { return "hoje"; } })());

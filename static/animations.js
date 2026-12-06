@@ -48,37 +48,73 @@
   }
 
   /* ---------- destaca no menu a seção que está na tela ---------- */
-  var navLinks = document.querySelectorAll(".cat-nav a");
-  if (navLinks.length && "IntersectionObserver" in window) {
-    var sections = [];
-    navLinks.forEach(function (link) {
-      var href = link.getAttribute("href") || "";
-      if (href.charAt(0) === "#") {
-        var el = document.querySelector(href);
-        if (el) sections.push({ el: el, link: link });
+  /* Calcula pela posição na tela: a categoria ativa é a última seção cujo
+   * topo já passou de uma linha um pouco abaixo do menu fixo. (Antes usava
+   * IntersectionObserver com rootMargin, que alguns navegadores ignoram e
+   * acabava acendendo Salgados/Bebidas no lugar de Pizzas.) */
+  var catNav = document.querySelector(".cat-nav");
+  if (catNav) {
+    var clickLock = false;
+    var unlockTimer = null;
+    var ticking = false;
+
+    function setActive(link) {
+      if (!link || link.classList.contains("active")) return;
+      catNav.querySelectorAll("a").forEach(function (l) {
+        l.classList.remove("active");
+      });
+      link.classList.add("active");
+      // No celular o menu rola de lado: centraliza a categoria ativa.
+      if (catNav.scrollWidth > catNav.clientWidth) {
+        var left = link.offsetLeft - (catNav.clientWidth - link.offsetWidth) / 2;
+        catNav.scrollTo({ left: Math.max(0, left), behavior: reduceMotion ? "auto" : "smooth" });
       }
+    }
+
+    function updateActive() {
+      ticking = false;
+      if (clickLock) return;
+      var line = catNav.getBoundingClientRect().bottom + window.innerHeight * 0.25;
+      var current = null;
+      var lastVisible = null;
+      catNav.querySelectorAll('a[href^="#"]').forEach(function (link) {
+        var el = document.getElementById(link.getAttribute("href").slice(1));
+        if (!el) return;
+        var r = el.getBoundingClientRect();
+        if (!r.height) return; // seção escondida (sem promoções, etc.)
+        lastVisible = link;
+        if (r.top <= line) current = link;
+      });
+      var doc = document.documentElement;
+      if (lastVisible && window.innerHeight + window.scrollY >= doc.scrollHeight - 4) current = lastVisible;
+      if (current) {
+        setActive(current);
+      } else {
+        catNav.querySelectorAll("a.active").forEach(function (l) { l.classList.remove("active"); });
+      }
+    }
+
+    // Ao tocar numa categoria, ela fica acesa durante a rolagem até parar.
+    function armUnlock() {
+      clearTimeout(unlockTimer);
+      unlockTimer = setTimeout(function () { clickLock = false; }, 250);
+    }
+
+    catNav.addEventListener("click", function (e) {
+      var a = e.target.closest && e.target.closest('a[href^="#"]');
+      if (!a) return;
+      setActive(a);
+      clickLock = true;
+      armUnlock();
     });
 
-    if (sections.length) {
-      var navObserver = new IntersectionObserver(
-        function (entries) {
-          entries.forEach(function (entry) {
-            if (!entry.isIntersecting) return;
-            var match = sections.filter(function (s) {
-              return s.el === entry.target;
-            })[0];
-            if (!match) return;
-            navLinks.forEach(function (l) {
-              l.classList.remove("active");
-            });
-            match.link.classList.add("active");
-          });
-        },
-        { rootMargin: "-45% 0px -50% 0px", threshold: 0 }
-      );
-      sections.forEach(function (s) {
-        navObserver.observe(s.el);
-      });
-    }
+    window.addEventListener("scroll", function () {
+      if (clickLock) { armUnlock(); return; }
+      if (!ticking) { ticking = true; requestAnimationFrame(updateActive); }
+    }, { passive: true });
+    window.addEventListener("resize", updateActive);
+    window.addEventListener("load", updateActive);
+    setTimeout(updateActive, 800);
+    updateActive();
   }
 })();

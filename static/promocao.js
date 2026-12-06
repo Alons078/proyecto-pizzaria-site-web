@@ -173,7 +173,7 @@ function renderPromotion(promo, items) {
 
   container.innerHTML = `
     <div class="product-image">
-      ${promo.image ? `<img src="${escapeHTML(promo.image)}" alt="${escapeHTML(promo.name)}">` : `<span>foto</span>`}
+      ${promo.image ? `<img src="${escapeHTML(promo.image)}" alt="${escapeHTML(promo.name)}">` : `<span class="ph-icon ph-pizza" aria-hidden="true"></span>`}
     </div>
     <h1 class="product-title">${escapeHTML(promo.name)}</h1>
     ${promo.description ? `<p class="product-description">${escapeHTML(promo.description)}</p>` : ""}

@@ -148,7 +148,7 @@ function fillMaisPedidos(items, pizzaSizes) {
   row.innerHTML = featured.map((item, index) => `
     <a class="highlight-card reveal${item.available === false ? " is-sold-out" : ""}" href="/produto/${escapeHTML(item.id)}" style="transition-delay:${Math.min(index, 8) * 70}ms">
       <div class="thumb">
-        ${item.image ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">` : `<span>foto</span>`}
+        ${item.image ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">` : placeholderIcon(item.category)}
         ${item.available === false ? `<span class="sold-out-badge">Esgotado</span>` : ""}
       </div>
       <div class="name">${escapeHTML(item.name)}</div>
@@ -156,6 +156,12 @@ function fillMaisPedidos(items, pizzaSizes) {
     </a>`).join("");
 
   setupScrollReveal();
+}
+
+/* Produto sem foto: um desenho simples da categoria no lugar do "foto". */
+function placeholderIcon(category) {
+  const kind = ["pizza", "bebida", "salgado"].includes(category) ? category : "outro";
+  return `<span class="ph-icon ph-${kind}" aria-hidden="true"></span>`;
 }
 
 function cheapestPizzaPrice(pizzaSizes) {
@@ -182,15 +188,20 @@ let revealObserver = null;
 function setupScrollReveal() {
   const els = document.querySelectorAll(".reveal:not(.is-observed)");
   if (!("IntersectionObserver" in window)) {
-    els.forEach((el) => el.classList.add("is-visible", "is-observed"));
+    els.forEach((el) => el.classList.add("is-visible", "is-observed", "is-revealed"));
     return;
   }
   if (!revealObserver) {
     revealObserver = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
-        if (entry.isIntersecting) entry.target.classList.add("is-visible");
+        if (!entry.isIntersecting) return;
+        const el = entry.target;
+        el.classList.add("is-visible");
+        revealObserver.unobserve(el);
+        // Terminada a entrada, o hover do cartão responde sem atraso.
+        setTimeout(() => el.classList.add("is-revealed"), 1400);
       });
-    }, { threshold: 0.12 });
+    }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
   }
   els.forEach((el) => {
     el.classList.add("is-observed");
@@ -211,7 +222,7 @@ function fillGrid(elementId, list, pizzaSizes, compact = false) {
         ${
           item.image
             ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">`
-            : `<span>foto</span>`
+            : placeholderIcon(item.category)
         }
         ${soldOut ? `<span class="sold-out-badge">Esgotado</span>` : ""}
       </div>
@@ -250,7 +261,7 @@ function fillPromotions(promotions, items) {
   section.style.display = "block";
   grid.innerHTML = promotions.map((promo, promoIndex) => `
     <a class="promo-card reveal" style="transition-delay:${Math.min(promoIndex, 8) * 70}ms" href="/promocao/${escapeHTML(promo.id)}">
-      <div class="image-slot small">${promo.image ? `<img src="${escapeHTML(promo.image)}" alt="${escapeHTML(promo.name)}">` : `<span>foto</span>`}</div>
+      <div class="image-slot small">${promo.image ? `<img src="${escapeHTML(promo.image)}" alt="${escapeHTML(promo.name)}">` : placeholderIcon("pizza")}</div>
       <div class="name">${escapeHTML(promo.name)}</div>
       ${promo.description ? `<div class="description">${escapeHTML(promo.description)}</div>` : ""}
       ${promoSizesLabel(promo) ? `<div class="promo-sizes">${escapeHTML(promoSizesLabel(promo))}</div>` : ""}
