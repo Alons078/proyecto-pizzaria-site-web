@@ -182,7 +182,7 @@ function setImagePreview(elementId, url) {
 
 function setStatusButton(forceStatus) {
   const value = forceStatus === null ? "auto" : forceStatus === true ? "true" : "false";
-  document.querySelectorAll(".status-toggle button").forEach((btn) => {
+  document.querySelectorAll("#store-status-toggle button").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.status === value);
   });
 }
@@ -852,6 +852,8 @@ function fillItemList(elementId, list) {
       <div class="item-summary" role="button" tabindex="0" aria-expanded="${isOpen}">
         <div class="item-thumb">${thumb}</div>
         <div class="item-summary-text"><strong class="item-summary-name"></strong><span class="item-summary-meta"></span></div>
+        <button type="button" class="item-quick-star${item.featured ? " is-on" : ""}" aria-pressed="${item.featured ? "true" : "false"}" aria-label="Destacar em Mais pedidos" title="Destacar em Mais pedidos">★</button>
+        <button type="button" class="item-quick-avail${isAvailable ? "" : " is-sold-out"}">${isAvailable ? "Disponível" : "Esgotado"}</button>
         <span class="item-chevron">▾</span>
       </div>
       <div class="item-details">
@@ -882,6 +884,18 @@ function fillItemList(elementId, list) {
     row.querySelector(".item-name-input").addEventListener("input", () => applyItemFilter(container));
   });
 
+  container.querySelectorAll(".item-quick-star, .item-quick-avail").forEach((button) => {
+    button.addEventListener("keydown", (event) => event.stopPropagation());
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const id = Number(button.closest(".item-row").dataset.id);
+      if (button.classList.contains("item-quick-star")) toggleItemFeatured(id);
+      else toggleItemAvailability(id);
+    });
+  });
+  container.querySelectorAll(".item-featured").forEach((box) => box.addEventListener("change", () => {
+    toggleItemFeatured(Number(box.closest(".item-row").dataset.id), box.checked);
+  }));
   container.querySelectorAll(".delete-item-btn").forEach((button) => button.addEventListener("click", () => removeItem(Number(button.dataset.id))));
   container.querySelectorAll(".availability-toggle-btn").forEach((button) => button.addEventListener("click", () => toggleItemAvailability(Number(button.dataset.id))));
   container.querySelectorAll(".item-image-file").forEach((input) => input.addEventListener("change", async () => {
@@ -979,7 +993,7 @@ function syncAllFromDOM() {
   if (bordaCards.length) {
     store.bordas = bordaCards.map((card) => ({ id: card.dataset.bordaId, name: readValue(card, ".borda-name").trim(), price: parseFloat(readValue(card, ".borda-price")) || 0 }));
   }
-  const activeButton = document.querySelector(".status-toggle button.active");
+  const activeButton = document.querySelector("#store-status-toggle button.active");
   if (activeButton) {
     const forceValue = activeButton.dataset.status;
     store.force_status = forceValue === "auto" ? null : forceValue === "true";
@@ -1032,11 +1046,49 @@ async function toggleItemAvailability(id) {
         ? "🟢 Disponível — clique para marcar como esgotado"
         : "🔴 Esgotado — clique para disponibilizar de novo";
     }
+    const quick = row?.querySelector(".item-quick-avail");
+    if (quick) {
+      quick.classList.toggle("is-sold-out", !nextAvailable);
+      quick.textContent = nextAvailable ? "Disponível" : "Esgotado";
+    }
+    if (row) updateRowSummary(row);
+    window.onMenuChanged?.();
     showToast(nextAvailable ? "Produto disponível de novo" : "Produto marcado como esgotado");
   } catch (error) {
     console.error(error);
     showToast("Erro ao alterar a disponibilidade");
   }
+}
+
+/* Estrela de destaque ("Mais pedidos"): grava na hora, como o "Esgotado". */
+async function toggleItemFeatured(id, wanted) {
+  const item = currentData.items.find((entry) => Number(entry.id) === id);
+  if (!item) return;
+  const next = typeof wanted === "boolean" ? wanted : !item.featured;
+  const row = document.querySelector(`.item-row[data-id="${id}"]`);
+  const paint = (value) => {
+    const star = row?.querySelector(".item-quick-star");
+    const box = row?.querySelector(".item-featured");
+    if (star) { star.classList.toggle("is-on", value); star.setAttribute("aria-pressed", String(value)); }
+    if (box) box.checked = value;
+    if (row) updateRowSummary(row);
+  };
+  paint(next);
+  if (newItemIds.has(id)) { item.featured = next; window.onMenuChanged?.(); return; }  // produto ainda não salvo: vai junto no "Salvar"
+  try {
+    const res = await fetch(`/api/admin/item/${id}/destaque`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ featured: next }),
+    });
+    if (!res.ok) throw new Error();
+    item.featured = next;
+    showToast(next ? "Adicionado aos destaques" : "Tirado dos destaques");
+  } catch (_) {
+    paint(Boolean(item.featured));
+    showToast("Não foi possível mudar o destaque");
+  }
+  window.onMenuChanged?.();
 }
 
 function categoryLabel(category) {
@@ -1301,11 +1353,9 @@ async function loadPedidosHistorico() {
     lastPedidosNight = data.night || null;
     renderNightLabel();
     renderStoreSessions(data.sessions || []);
-    // Some as estatísticas quando os dados mudam, até apertar o botão de novo.
-    statsEl.innerHTML = "";
-    document.getElementById("pedidos-entregas-stats").innerHTML = "";
-    document.getElementById("pedidos-pizzas-valor-stats").innerHTML = "";
     renderPedidosTable();
+    refreshPedidosStats();
+    window.onPedidosLoaded?.();
   } catch (error) {
     console.error(error);
     tableEl.innerHTML = `<div class="empty-items">Erro ao carregar o histórico de pedidos.</div>`;
@@ -1376,6 +1426,13 @@ function renderPedidosTable() {
       </tr>`).join("")}
     </tbody>
   </table>`;
+}
+
+/* Os números ficam sempre à mostra (antes era preciso tocar em "Ver ..."). */
+function refreshPedidosStats() {
+  showPedidosPizzasStats();
+  showPedidosEntregasStats();
+  showPedidosPizzasValorStats();
 }
 
 function showPedidosPizzasStats() {
@@ -1489,10 +1546,8 @@ document.querySelectorAll("#pedidos-delivery-toggle button").forEach((btn) => {
     document.querySelectorAll("#pedidos-delivery-toggle button").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     pedidosDeliveryFilter = btn.dataset.delivery;
-    document.getElementById("pedidos-pizzas-stats").innerHTML = "";
-    document.getElementById("pedidos-entregas-stats").innerHTML = "";
-    document.getElementById("pedidos-pizzas-valor-stats").innerHTML = "";
     renderPedidosTable();
+    refreshPedidosStats();
   });
 });
 
@@ -1553,8 +1608,8 @@ function ensureSections() {
 }
 
 function renderCustomSections() {
-  const wrap = document.querySelector("main.wrap");
   const anchor = document.getElementById("custom-sections-anchor");
+  const wrap = anchor && anchor.parentElement;
   if (!wrap || !anchor || !currentData) return;
   const sections = ensureSections();
 
@@ -1572,6 +1627,7 @@ function renderCustomSections() {
     const panel = document.createElement("section");
     panel.className = "panel custom-section-panel";
     panel.dataset.category = section.category;
+    panel.dataset.subLabel = section.name;
     panel.innerHTML = `<div class="panel-heading-row"><h2>Cardápio — ${escapeHTML(section.name)}</h2><button type="button" class="add-item-btn" data-category="${escapeHTML(section.category)}">+ Adicionar produto</button></div><div id="${listId}"></div>`;
     anchor.before(panel);
     panel.querySelector(".add-item-btn").addEventListener("click", () => addItem(section.category));
@@ -1618,7 +1674,7 @@ function renderSectionQuickNav() {
   if (!nav) return;
   nav.querySelectorAll(".custom-quicknav-btn").forEach((btn) => btn.remove());
   let ref = [...nav.children].find((btn) => btn.textContent === "Bebidas") || null;
-  document.querySelectorAll("main.wrap > .custom-section-panel").forEach((panel) => {
+  document.querySelectorAll(".custom-section-panel").forEach((panel) => {
     const section = ensureSections().find((entry) => entry.category === panel.dataset.category);
     const btn = document.createElement("button");
     btn.type = "button";
@@ -1797,9 +1853,25 @@ function removePromo(id) {
   fillForm(currentData);
 }
 
-document.querySelectorAll(".status-toggle button").forEach((btn) => btn.addEventListener("click", () => {
-  document.querySelectorAll(".status-toggle button").forEach((b) => b.classList.remove("active"));
-  btn.classList.add("active");
+/* Status da loja: grava na hora (sem "Salvar"). */
+document.querySelectorAll("#store-status-toggle button").forEach((btn) => btn.addEventListener("click", async () => {
+  if (!currentData || btn.classList.contains("active")) return;
+  const value = btn.dataset.status === "auto" ? null : btn.dataset.status === "true";
+  const before = currentData.store.force_status;
+  setStatusButton(value);
+  try {
+    const res = await fetch("/api/admin/loja/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force_status: value }),
+    });
+    if (!res.ok) throw new Error();
+    currentData.store.force_status = value;
+    showToast(value === null ? "Loja no automático (pelo horário)" : value ? "Loja aberta" : "Loja fechada");
+  } catch (_) {
+    setStatusButton(before);
+    showToast("Não foi possível mudar o status da loja");
+  }
 }));
 document.querySelectorAll(".add-item-btn[data-category]").forEach((button) => button.addEventListener("click", () => addItem(button.dataset.category)));
 document.querySelector(".add-promo-btn")?.addEventListener("click", addPromotion);
@@ -1814,7 +1886,7 @@ document.getElementById("post-image-file").addEventListener("change", async func
 });
 
 function collectForm() {
-  const activeButton = document.querySelector(".status-toggle button.active");
+  const activeButton = document.querySelector("#store-status-toggle button.active");
   const forceValue = activeButton ? activeButton.dataset.status : "auto";
   const force_status = forceValue === "auto" ? null : forceValue === "true";
 
@@ -1884,6 +1956,7 @@ document.getElementById("save-btn").addEventListener("click", async () => {
     newItemIds.clear();
     document.querySelectorAll(".item-row").forEach(updateRowSummary);
     showToast("Alterações salvas");
+    window.onAdminSaved?.();
     loadBackups();
   } catch (error) {
     console.error(error);
@@ -2250,7 +2323,6 @@ document.getElementById("courier-shift-force-close")?.addEventListener("click", 
 });
 
 setupCropper();
-initSectionNav();
 initCollapsiblePanels();
 initItemToolbars();
 loadData();
