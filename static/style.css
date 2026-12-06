@@ -3998,3 +3998,10 @@ body.adm .save-bar[hidden] { display: none; }
   .item-summary { flex-wrap: wrap; }
   .item-summary-text { flex: 1 1 140px; min-width: 0; }
 }
+.adm-night-pick { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; }
+.adm-night-pick label { font-size: 13px; color: var(--ink-soft); }
+.adm-night-pick select { flex: 1 1 auto; max-width: 340px; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; color: var(--ink); font: 15px var(--font-body); }
+.adm-night-pick[hidden] { display: none; }
+.adm-tile-main { border-color: var(--ember); background: rgba(255, 122, 61, 0.10); }
+.adm-tile-main strong { color: var(--ember-dark); }
+.adm-tile strong { white-space: nowrap; }

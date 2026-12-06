@@ -232,24 +232,18 @@ refreshItemLists = function () {
   admRenderMenuInfo();
 };
 
-// Usa o mesmo histórico que o admin.js já busca (sem consulta nova): só vale com o filtro "Noite".
+// Usa o mesmo histórico que o admin.js já busca (sem consulta nova): só quando é a noite atual.
 window.onPedidosLoaded = () => {
-  if (pedidosPeriod !== "today") return;
-  const done = lastPedidosOrders.filter((o) => o.stage === "entregue");
-  const revenue = done.reduce((s, o) => s + Number(o.total || 0), 0);
-  const pizzas = done.reduce((s, o) => s + (o.items || []).reduce((a, i) => a + (Number(i.pizza_count) || 0) * (Number(i.qty) || 0), 0), 0);
-  const count = (type) => done.filter((o) => o.delivery_type === type).length;
-  const open = lastPedidosOrders.filter((o) => o.stage !== "entregue" && o.stage !== "cancelado").length;
-  const tiles = [
-    ["Pedidos entregues", String(done.length)],
-    ["Faturamento", formatPrice(revenue)],
-    ["Pizzas vendidas", String(pizzas)],
-    ["Em andamento", String(open)],
-    ["Mesa · Retirada · Entrega", `${count("Mesa")} · ${count("Retirada no local")} · ${count("Entrega (delivery)")}`],
-  ];
+  if (pedidosPeriod !== "today" || pedidosNight) return;
+  const wanted = ["Faturamento", "Pedidos entregues", "Pizzas vendidas", "Entregas do entregador", "Em andamento", "Mesa · Retirada · Entrega"];
+  const tiles = pedidosResumoTiles(lastPedidosOrders, lastPedidosCourier).filter(([label]) => wanted.includes(label));
   document.getElementById("hoje-summary").innerHTML = tiles
-    .map(([label, value]) => `<div class="adm-tile"><span>${label}</span><strong>${escapeHTML(value)}</strong></div>`).join("");
+    .map(([label, value]) => `<div class="adm-tile"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong></div>`).join("");
+  const title = document.querySelector("#hoje-summary")?.closest(".panel")?.querySelector(".adm-card-title");
+  if (title && lastPedidosNight) title.textContent = `Resumo da noite · ${nightName(lastPedidosNight.date)}`;
 };
+
+document.querySelector('[data-goto="relatorios"][data-sub="Pedidos"]')?.addEventListener("click", () => showCurrentNight());
 
 /* ---------- começo ---------- */
 
