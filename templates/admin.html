@@ -160,19 +160,12 @@
   </section>
 
   <section class="panel">
-    <div class="panel-heading-row"><h2>Turnos de funcionários</h2><button type="button" class="add-item-btn add-shift-btn">+ Adicionar turno</button></div>
-    <p class="login-sub">Cada turno tem sua própria senha, que abre a tela da cozinha (<strong>/cozinha</strong>). Os funcionários de mesa/retirada (<strong>/funcionarios</strong>) entram com o código da noite, em "Senhas de acesso das telas".</p>
-    <div id="shifts-list"></div>
-  </section>
-
-  <section class="panel">
     <h2>Senhas de acesso das telas</h2>
     <p class="field-hint">Cada tela do sistema (cozinha, entregador, funcionários...) tem sua própria forma de entrar. Aqui vai um resumo de cada uma e como trocar a senha.</p>
 
     <div class="access-page-block">
       <h3 class="access-page-name">🍳 Cozinha <span class="access-page-path">/cozinha</span></h3>
-      <p class="field-hint">Não tem senha própria: quem entra com a senha de qualquer turno de funcionário também vê os pedidos aqui.</p>
-      <button type="button" class="add-item-btn goto-shifts-btn">Gerenciar senhas dos turnos ↓</button>
+      <p class="field-hint">Entra com a senha <strong>ADMIN_PASSWORD</strong> do Render. Se quiser uma senha só da cozinha (sem dar acesso ao admin), crie no Render a variável <strong>COZINHA_PASSWORD</strong>: ela passa a valer no lugar.</p>
     </div>
 
     <div class="access-page-block">
@@ -313,6 +306,6 @@
 
 <script src="/static/live.js"></script>
 <script src="/static/novidades.js?v=20261205a"></script>
-<script src="/static/admin.js?v=20261205f"></script>
+<script src="/static/admin.js?v=20261206a"></script>
 </body>
 </html>

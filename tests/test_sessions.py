@@ -1,43 +1,44 @@
 import time
 import unittest
 
-from tests.base import AppTestCase, SHIFT_PASSWORD
+from tests.base import AppTestCase
 
 
-class ShiftSessionTest(AppTestCase):
-    def test_deleting_shift_logs_employee_out(self):
-        admin = self.open_store_with_shift()
+class KitchenSessionTest(AppTestCase):
+    def test_kitchen_password_opens_kitchen_only(self):
         emp = self.employee()
         self.assertEqual(emp.get("/api/cozinha/pedidos").status_code, 200)
-        data = self.menu(admin)
-        data["shifts"] = [{"id": 2, "name": "Outro turno", "password": "outra-senha-123"}]
-        self.assertEqual(self.save_menu(data, admin).status_code, 200)
-        self.assertEqual(emp.get("/api/cozinha/pedidos").status_code, 401)
-        self.assertEqual(emp.post("/api/employee/sale", json={"items": [{"item_id": 7, "qty": 1}]}).status_code, 401)
-        self.assertFalse(emp.get("/api/employee/session").get_json()["ok"])
+        self.assertEqual(emp.get("/api/admin/data").status_code, 401)
 
-    def test_changing_shift_password_logs_employee_out(self):
-        admin = self.open_store_with_shift()
+    def test_changing_kitchen_password_logs_out(self):
         emp = self.employee()
-        data = self.menu(admin)
-        data["shifts"][0]["password"] = "senha-nova-456"
-        self.assertEqual(self.save_menu(data, admin).status_code, 200)
-        self.assertEqual(emp.get("/api/cozinha/pedidos").status_code, 401)
+        old = self.app.KITCHEN_PASSWORD
+        try:
+            self.app.KITCHEN_PASSWORD = "cozinha-nova-456"
+            self.assertEqual(emp.get("/api/cozinha/pedidos").status_code, 401)
+            self.assertEqual(self.client().post("/api/employee/login", json={"password": old}).status_code, 401)
+            self.employee("cozinha-nova-456")
+        finally:
+            self.app.KITCHEN_PASSWORD = old
 
-    def test_saving_menu_without_touching_password_keeps_session(self):
+    def test_saving_menu_keeps_session(self):
         admin = self.open_store_with_shift()
         emp = self.employee()
         self.assertEqual(self.save_menu(self.menu(admin), admin).status_code, 200)
         self.assertEqual(emp.get("/api/cozinha/pedidos").status_code, 200)
 
-    def test_old_cookie_without_fingerprint_is_rejected(self):
-        """Sessões criadas antes desta versão (só shift_id) precisam entrar de novo."""
-        self.open_store_with_shift()
+    def test_old_shift_cookie_is_rejected(self):
         c = self.client()
         with c.session_transaction() as s:
             s["shift_id"] = 1
             s["shift_name"] = "Turno teste"
+            s["shift_pw"] = "x"
         self.assertEqual(c.get("/api/cozinha/pedidos").status_code, 401)
+
+    def test_removed_routes(self):
+        emp = self.employee()
+        self.assertEqual(emp.get("/api/employee/session").status_code, 404)
+        self.assertEqual(emp.post("/api/employee/sale", json={"items": []}).status_code, 404)
 
 
 class AdminSessionTest(AppTestCase):

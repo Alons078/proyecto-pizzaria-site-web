@@ -35,11 +35,8 @@ class NoSalesReadTest(AppTestCase):
     def test_staff_routes(self):
         self.db.load_data = self.original
         admin = self.open_store_with_shift()
-        emp = self.employee()
         self.db.load_data = lambda include_sales=True: (self.calls.append(include_sales), self.original(include_sales))[1]
-        for call in (lambda: admin.get("/api/admin/data"),
-                     lambda: emp.get("/api/employee/session"),
-                     lambda: emp.post("/api/employee/sale", json={"items": [{"item_id": 7, "qty": 1}]})):
+        for call in (lambda: admin.get("/api/admin/data"),):
             self.calls.clear()
             self.assert_no_sales(call())
 

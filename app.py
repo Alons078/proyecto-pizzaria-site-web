@@ -106,6 +106,8 @@ ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
 DEV_PASSWORD = os.environ.get("DEV_PASSWORD")
+# Senha da tela da cozinha: COZINHA_PASSWORD se existir no Render; senão, a do admin.
+KITCHEN_PASSWORD = os.environ.get("COZINHA_PASSWORD") or ADMIN_PASSWORD
 app.secret_key = os.environ.get("SECRET_KEY", secrets.token_hex(16))
 
 if not ADMIN_PASSWORD:
@@ -328,28 +330,23 @@ def require_print_agent(view):
 
 
 def require_kitchen(view):
-    """Painel da cozinha: entra quem está logado como admin OU com a senha
-    de um turno (a mesma que os funcionários já usam em /funcionarios)."""
+    """Painel da cozinha: entra quem está logado como admin OU com a senha da cozinha."""
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not (_shift_session_valid() or _is_admin()):
-            return jsonify({"ok": False, "error": "Entre com a senha do turno para ver os pedidos."}), 401
+        if not (_kitchen_session_valid() or _is_admin()):
+            return jsonify({"ok": False, "error": "Entre com a senha da cozinha para ver os pedidos."}), 401
         return view(*args, **kwargs)
     return wrapped
 
 
-def _shift_session_valid():
-    """Sessão de turno vale enquanto o turno existir com a MESMA senha de
-    quando a pessoa entrou (igual ao entregador). Apagar o turno ou trocar a
-    senha dele em /admin desconecta quem estava dentro."""
-    shift_id = session.get("shift_id")
-    if not shift_id:
+def _kitchen_session_valid():
+    """Vale enquanto a senha da cozinha for a mesma de quando a pessoa entrou:
+    trocar a variável no Render desconecta quem estava dentro."""
+    fp = session.get("kitchen_fp")
+    if not fp or not KITCHEN_PASSWORD:
         return False
-    stored = db.get_shift_password(shift_id)
-    if not stored or session.get("shift_pw") != _courier_fingerprint(stored):
-        session.pop("shift_id", None)
-        session.pop("shift_name", None)
-        session.pop("shift_pw", None)
+    if not hmac.compare_digest(fp, _courier_fingerprint(KITCHEN_PASSWORD)):
+        session.pop("kitchen_fp", None)
         return False
     return True
 
@@ -408,15 +405,6 @@ def require_staff(view):
     def wrapped(*args, **kwargs):
         if not _staff_session_valid():
             return jsonify({"ok": False, "error": "Código da noite expirado. Peça o código novo ao gerente."}), 401
-        return view(*args, **kwargs)
-    return wrapped
-
-
-def require_employee(view):
-    @wraps(view)
-    def wrapped(*args, **kwargs):
-        if not _shift_session_valid():
-            return jsonify({"ok": False, "error": "Sessão do turno expirada. Entre novamente com a senha do turno."}), 401
         return view(*args, **kwargs)
     return wrapped
 
@@ -2043,26 +2031,10 @@ def update_data():
         if not isinstance(promo.get("slots", []), list) or not promo.get("slots"):
             return jsonify({"ok": False, "error": f'A promoção "{promo.get("name", "")}" precisa ter pelo menos uma escolha.'}), 400
 
-    # Contraseñas de turnos: se hashean antes de guardar.
-    # Si el admin deja el campo vacío o con el marcador "__unchanged__",
-    # se conserva el hash anterior (no se puede "ver" la contraseña).
+    # Turnos de funcionários não existem mais na tela: mantém o que já estava
+    # no banco (o navegador não manda nada útil aqui).
     existing_data = db.load_data(include_sales=False)
-    existing_by_id = {str(s["id"]): s for s in existing_data.get("shifts", [])}
-
-    for shift in new_data["shifts"]:
-        if not isinstance(shift, dict) or not shift.get("name"):
-            return jsonify({"ok": False, "error": "Existe um turno sem nome."}), 400
-        password = str(shift.get("password") or "").strip()
-        old = existing_by_id.get(str(shift.get("id")))
-        if not password or password == "__unchanged__":
-            if old and old.get("password"):
-                shift["password"] = old["password"]
-            else:
-                return jsonify({"ok": False, "error": f'O turno "{shift.get("name")}" precisa ter uma senha.'}), 400
-        else:
-            if not _is_password_hash(password) and len(password) < STAFF_PASSWORD_MIN:
-                return jsonify({"ok": False, "error": f'A senha do turno "{shift.get("name")}" precisa ter pelo menos {STAFF_PASSWORD_MIN} caracteres.'}), 400
-            shift["password"] = hash_shift_password(password)
+    new_data["shifts"] = existing_data.get("shifts", [])
 
     # Sem número de versão (tela velha guardada no navegador) ou com versão
     # diferente da atual: recusa, pra não apagar produtos por engano.
@@ -2279,100 +2251,25 @@ def admin_sales():
 @app.route("/api/employee/login", methods=["POST"])
 @rate_limit("employee_login", max_hits=8, window_seconds=300)
 def employee_login():
+    """Login da tela da cozinha (/cozinha)."""
     body = request.get_json(silent=True) or {}
     password = str(body.get("password") or "").strip()
     if not password:
-        return jsonify({"ok": False, "error": "Digite a senha do turno."}), 400
+        return jsonify({"ok": False, "error": "Digite a senha da cozinha."}), 400
     if _login_globally_blocked("employee"):
         return jsonify({"ok": False, "error": LOGIN_BLOCKED_MESSAGE}), 429
-
-    data = db.load_data(include_sales=False)
-    for shift in data["shifts"]:
-        shift_password = str(shift.get("password") or "")
-        if shift_password and check_shift_password(shift_password, password):
-            session["shift_id"] = shift["id"]
-            session["shift_name"] = shift.get("name", "")
-            session["shift_pw"] = _courier_fingerprint(shift_password)
-            return jsonify({"ok": True, "shift": {"id": shift["id"], "name": shift.get("name", "")}})
-
+    if KITCHEN_PASSWORD and hmac.compare_digest(password.encode("utf-8"), KITCHEN_PASSWORD.encode("utf-8")):
+        session["kitchen_fp"] = _courier_fingerprint(KITCHEN_PASSWORD)
+        return jsonify({"ok": True})
     _record_login_failure("employee")
     return jsonify({"ok": False, "error": "Senha incorreta."}), 401
 
 
 @app.route("/api/employee/logout", methods=["POST"])
 def employee_logout():
-    session.pop("shift_id", None)
-    session.pop("shift_name", None)
-    session.pop("shift_pw", None)
+    for key in ("kitchen_fp", "shift_id", "shift_name", "shift_pw"):
+        session.pop(key, None)
     return jsonify({"ok": True})
-
-
-@app.route("/api/employee/session", methods=["GET"])
-def employee_session():
-    if not _shift_session_valid():
-        return jsonify({"ok": False})
-    data = db.load_data(include_sales=False)
-    return jsonify({
-        "ok": True,
-        "shift": {"id": session["shift_id"], "name": session.get("shift_name", "")},
-        "items": data["items"],
-    })
-
-
-@app.route("/api/employee/sale", methods=["POST"])
-@require_employee
-def register_sale():
-    body = request.get_json(silent=True) or {}
-    cart = body.get("items")
-    if not isinstance(cart, list) or not cart:
-        return jsonify({"ok": False, "error": "Adicione pelo menos um produto à venda."}), 400
-
-    data = db.load_data(include_sales=False)
-    items_by_id = {}
-    for entry in data["items"]:
-        try:
-            items_by_id[int(entry["id"])] = entry
-        except (TypeError, ValueError, KeyError):
-            continue
-
-    sale_items = []
-    total = 0.0
-    for entry in cart:
-        try:
-            item_id = int(entry.get("item_id"))
-            qty = int(entry.get("qty"))
-        except (TypeError, ValueError, AttributeError):
-            return jsonify({"ok": False, "error": "Item de venda inválido."}), 400
-        if qty <= 0:
-            continue
-        item = items_by_id.get(item_id)
-        if not item:
-            return jsonify({"ok": False, "error": "Um dos produtos não foi encontrado no cardápio."}), 400
-        price = float(item.get("price") or 0)
-        subtotal = round(price * qty, 2)
-        sale_items.append({
-            "item_id": item_id,
-            "name": item.get("name", ""),
-            "qty": qty,
-            "price": price,
-            "subtotal": subtotal,
-        })
-        total += subtotal
-
-    if not sale_items:
-        return jsonify({"ok": False, "error": "Adicione pelo menos um produto à venda."}), 400
-
-    sale = {
-        "shift_id": session.get("shift_id"),
-        "shift_name": session.get("shift_name", ""),
-        "timestamp": db.datetime_now_iso(),
-        "items": sale_items,
-        "total": round(total, 2),
-    }
-    # insert_sale grava só esta venda (uma linha), sem tocar no resto dos
-    # dados — é essa a mudança que evita que vendas simultâneas se atropelem.
-    sale["id"] = db.insert_sale(sale)
-    return jsonify({"ok": True, "sale": sale})
 
 
 # ---------- funcionários: pedidos de mesa/retirada com o código da noite ----------

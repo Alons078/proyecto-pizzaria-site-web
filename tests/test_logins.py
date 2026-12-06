@@ -4,20 +4,6 @@ from tests.base import AppTestCase, SHIFT_PASSWORD
 
 
 class PasswordMinimumTest(AppTestCase):
-    def test_new_shift_password_needs_8_chars(self):
-        admin = self.admin()
-        data = self.menu(admin)
-        data["shifts"] = [{"id": 1, "name": "Curto", "password": "abc123"}]
-        r = self.save_menu(data, admin)
-        self.assertEqual(r.status_code, 400)
-        self.assertIn("8 caracteres", r.get_json()["error"])
-
-    def test_unchanged_shift_password_still_saves(self):
-        admin = self.open_store_with_shift()
-        data = self.menu(admin)   # vem com "__unchanged__"
-        self.assertEqual(self.save_menu(data, admin).status_code, 200)
-        self.employee(SHIFT_PASSWORD)
-
     def test_courier_password_needs_8_chars(self):
         admin = self.admin()
         self.assertEqual(admin.post("/api/admin/entregador/senha", json={"password": "1234567"}).status_code, 400)

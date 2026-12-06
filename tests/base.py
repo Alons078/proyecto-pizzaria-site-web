@@ -38,7 +38,7 @@ import app as app_module  # noqa: E402
 app_module.app.testing = True
 
 ADMIN_PASSWORD = os.environ["ADMIN_PASSWORD"]
-SHIFT_PASSWORD = "turno-teste-123"
+SHIFT_PASSWORD = ADMIN_PASSWORD   # senha da cozinha (sem COZINHA_PASSWORD = a do admin)
 COURIER_PASSWORD = "entregador-teste-1"
 
 
@@ -70,12 +70,11 @@ class AppTestCase(unittest.TestCase):
     def save_menu(self, data, admin=None):
         return (admin or self.admin()).post("/api/data", json=data)
 
-    def open_store_with_shift(self, password=SHIFT_PASSWORD):
-        """Loja aberta (force_status) e um turno com senha conhecida."""
+    def open_store_with_shift(self):
+        """Loja aberta (force_status)."""
         admin = self.admin()
         data = self.menu(admin)
         data["store"]["force_status"] = True
-        data["shifts"] = [{"id": 1, "name": "Turno teste", "password": password}]
         r = self.save_menu(data, admin)
         self.assertEqual(r.status_code, 200, r.get_json())
         return admin
