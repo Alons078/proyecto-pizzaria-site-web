@@ -891,6 +891,27 @@ def set_item_availability(item_id, available):
         conn.close()
 
 
+def set_item_featured(item_id, featured):
+    """Liga/desliga o destaque ("Mais pedidos") de um produto, na hora."""
+    conn = get_connection()
+    try:
+        cursor = conn.execute("UPDATE items SET featured = ? WHERE id = ?", (1 if featured else 0, int(item_id)))
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def set_store_force_status(force_status):
+    """Grava só o status da loja (None = automático, True/False = forçado)."""
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE store SET force_status = ? WHERE id = 1", (_bool_to_int_or_none(force_status),))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 # ---------- escrita (funcionários: uma venda por vez) ----------
 
 def insert_sale(sale):

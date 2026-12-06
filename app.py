@@ -2085,6 +2085,31 @@ def toggle_item_availability(item_id):
     return jsonify({"ok": True, "available": available})
 
 
+@app.route("/api/admin/item/<int:item_id>/destaque", methods=["POST"])
+@require_admin
+def toggle_item_featured(item_id):
+    """Estrela de destaque ("Mais pedidos") do admin: aplica na hora."""
+    body = request.get_json(silent=True) or {}
+    featured = bool(body.get("featured"))
+    if not db.set_item_featured(item_id, featured):
+        return jsonify({"ok": False, "error": "Produto não encontrado."}), 404
+    return jsonify({"ok": True, "featured": featured})
+
+
+@app.route("/api/admin/loja/status", methods=["POST"])
+@require_admin
+def set_store_status():
+    """Automático / forçar aberto / forçar fechado, na hora (sem 'Salvar')."""
+    body = request.get_json(silent=True) or {}
+    value = body.get("force_status")
+    if value not in (None, True, False):
+        return jsonify({"ok": False, "error": "Status inválido."}), 400
+    db.set_store_force_status(value)
+    store = db.load_data(include_sales=False)["store"]
+    sync_store_session_now(store, force=True)
+    return jsonify({"ok": True, "force_status": value, "open": is_open_now(store)})
+
+
 @app.route("/api/admin/print-token/regenerate", methods=["POST"])
 @require_admin
 def regenerate_print_token():

@@ -7,99 +7,143 @@
 <title>Painel · Rey Pizzaria</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261205f">
+<link rel="stylesheet" href="/static/style.css?v=20261206b">
 </head>
-<body>
+<body class="adm">
 
-<header class="top">
-  <div class="brand">
-    <img class="brand-logo" id="brand-logo" alt="Rey Pizzaria" style="display:none;">
-    <span>Painel do administrador</span>
+<div class="adm-shell">
+  <nav class="adm-nav" aria-label="Seções do painel">
+    <div class="adm-brand">
+      <img class="brand-logo" id="brand-logo" alt="Rey Pizzaria" style="display:none;">
+      <span class="adm-brand-name">Rey Pizzaria</span>
+      <span class="adm-brand-sub">Painel do administrador</span>
+    </div>
+      <button type="button" class="adm-nav-btn" data-view="hoje"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg><span>Hoje</span></button>
+      <button type="button" class="adm-nav-btn" data-view="cardapio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span>Cardápio</span><span class="adm-badge" id="adm-soldout-badge" hidden></span></button>
+      <button type="button" class="adm-nav-btn" data-view="vitrine"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8-10-10zM7.5 7.5h.01"></path></svg><span>Vitrine</span></button>
+      <button type="button" class="adm-nav-btn" data-view="relatorios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-6M2 20h20"></path></svg><span>Relatórios</span></button>
+      <button type="button" class="adm-nav-btn" data-view="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"></path></svg><span>Ajustes</span></button>
+    <div class="adm-nav-foot">
+      <a href="/" target="_blank" rel="noopener">Ver site como cliente →</a>
+      <form method="post" action="/admin/logout"><button type="submit" class="admin-logout-btn">Sair</button></form>
+    </div>
+  </nav>
+
+  <div class="adm-content">
+  <header class="adm-head">
+    <div>
+      <span class="adm-head-kicker">Rey Pizzaria · Admin</span>
+      <h1 id="adm-title">Hoje</h1>
+      <p id="adm-sub">O que importa durante o expediente</p>
+    </div>
+    <button type="button" class="adm-status-pill" id="adm-status-pill"><span class="adm-dot"></span><span id="adm-status-short">...</span></button>
+  </header>
+
+  <main class="wrap adm-main">
+
+  <div class="adm-view" data-view="hoje" data-title="Hoje" data-sub="O que importa durante o expediente">
+    <div class="adm-grid">
+      <section class="panel adm-card">
+        <h2 class="adm-card-title">Loja agora</h2>
+        <div class="adm-status-big"><span class="adm-dot adm-dot-big"></span><div><strong id="adm-status-title">...</strong><small id="adm-status-detail"></small></div></div>
+        <div class="status-toggle adm-seg" id="store-status-toggle">
+          <button type="button" data-status="auto">Automático</button>
+          <button type="button" data-status="true">Aberta</button>
+          <button type="button" data-status="false">Fechada</button>
+        </div>
+        <p class="field-hint">Muda na hora, sem precisar salvar. O horário fica em <button type="button" class="adm-link" data-goto="ajustes" data-open="acc-loja">Ajustes</button>.</p>
+      </section>
+
+      <section class="panel adm-card" id="staff-code-block">
+        <h2 class="adm-card-title">Código da noite · funcionários</h2>
+        <span class="staff-code" id="staff-code">······</span>
+        <div class="staff-code-actions">
+          <button type="button" class="add-item-btn" id="staff-code-copy">Copiar</button>
+          <a class="add-item-btn adm-primary" id="staff-code-wa" target="_blank" rel="noopener">Enviar no WhatsApp</a>
+          <button type="button" class="add-item-btn" id="staff-code-new">Gerar outro</button>
+        </div>
+        <p class="field-hint" id="staff-code-status">Carregando...</p>
+      </section>
+
+      <section class="panel adm-card adm-wide">
+        <div class="adm-card-row"><h2 class="adm-card-title">Resumo desta noite</h2><button type="button" class="adm-link" data-goto="relatorios" data-sub="Pedidos">Relatório completo →</button></div>
+        <div class="adm-tiles" id="hoje-summary"><p class="field-hint">Carregando...</p></div>
+      </section>
+
+      <section class="panel adm-card">
+        <h2 class="adm-card-title">Precisa de atenção</h2>
+        <div id="hoje-attention"><p class="field-hint">Carregando...</p></div>
+      </section>
+
+      <section class="panel adm-card">
+        <h2 class="adm-card-title">Abrir outra tela</h2>
+        <div class="adm-screens">
+          <a href="/cozinha" target="_blank" rel="noopener"><strong>Cozinha</strong><small>/cozinha</small></a>
+          <a href="/entregador" target="_blank" rel="noopener"><strong>Entregador</strong><small>/entregador</small></a>
+          <a href="/funcionarios" target="_blank" rel="noopener"><strong>Funcionários</strong><small>/funcionarios</small></a>
+          <a href="/" target="_blank" rel="noopener"><strong>Site do cliente</strong><small>/</small></a>
+        </div>
+      </section>
+    </div>
   </div>
-  <div class="admin-nav-group">
-    <a class="admin-nav" href="/cozinha">painel da cozinha →</a>
-    <a class="admin-nav" href="/entregador">painel do entregador →</a>
-    <a class="admin-nav" href="/funcionarios">página dos funcionários →</a>
-    <a class="admin-nav" href="/">ver como cliente →</a>
-    <form method="post" action="/admin/logout"><button type="submit" class="admin-nav admin-logout-btn">sair</button></form>
-  </div>
-</header>
 
-<main class="wrap">
+  <div class="adm-view" data-view="cardapio" data-title="Cardápio" data-sub="Produtos, tamanhos, bordas e seções" hidden>
+    <div class="adm-menu-tools">
+      <input type="search" id="menu-search" placeholder="Buscar em todo o cardápio" aria-label="Buscar em todo o cardápio">
+      <div class="adm-chips" id="menu-filter">
+        <button type="button" data-filter="todos" class="active">Todos</button>
+        <button type="button" data-filter="esgotados">Esgotados</button>
+        <button type="button" data-filter="destaques">★ Destaques</button>
+      </div>
+    </div>
+    <div class="adm-subtabs" role="tablist" aria-label="Partes do cardápio"></div>
 
+  <section class="panel" data-sub-label="Pizzas">
+    <div class="panel-heading-row"><h2>Cardápio — Pizzas</h2><button type="button" class="add-item-btn" data-category="pizza">+ Adicionar pizza</button></div>
+    <div id="pizzas-list"></div>
+  </section>
+
+  <section class="panel" data-sub-label="Salgados">
+    <div class="panel-heading-row"><h2>Cardápio — Salgados</h2><button type="button" class="add-item-btn" data-category="salgado">+ Adicionar salgado</button></div>
+    <div id="salgados-list"></div>
+  </section>
+
+  <section class="panel" data-sub-label="Bebidas">
+    <div class="panel-heading-row"><h2>Cardápio — Bebidas</h2><button type="button" class="add-item-btn" data-category="bebida">+ Adicionar bebida</button></div>
+    <div id="bebidas-list"></div>
+  </section>
+
+  <!-- Os painéis das seções novas entram aqui (admin.js), logo depois de Bebidas. -->
+  <div id="custom-sections-anchor"></div>
+
+
+  <div data-sub-label="Tamanhos e bordas">
   <section class="panel">
-    <h2>Loja</h2>
-    <div class="row">
-      <div class="field">
-        <label>Abre às</label>
-        <input type="text" id="hour-open" placeholder="18:00">
-      </div>
-      <div class="field">
-        <label>Fecha às</label>
-        <input type="text" id="hour-close" placeholder="20:00">
-      </div>
-    </div>
-    <div class="field">
-      <label>Status agora</label>
-      <div class="status-toggle">
-        <button type="button" data-status="auto">Automático (pelo horário)</button>
-        <button type="button" data-status="true">Forçar aberto</button>
-        <button type="button" data-status="false">Forçar fechado</button>
-      </div>
-    </div>
-    <div class="field">
-      <label>Endereço</label>
-      <input type="text" id="store-address">
-    </div>
-    <div class="row">
-      <div class="field">
-        <label>Tempo de entrega (aparece no topo do site)</label>
-        <input type="text" id="store-delivery-time" placeholder="Ex.: 30 - 45min">
-      </div>
-      <div class="field">
-        <label>Pedido mínimo (R$)</label>
-        <input type="number" min="0" step="0.5" id="store-min-order" placeholder="Ex.: 20">
-      </div>
-    </div>
-    <div class="field">
-      <label>WhatsApp para receber os pedidos (com DDD, só números)</label>
-      <input type="text" id="store-whatsapp" placeholder="Ex.: 5521999998888">
-    </div>
-    <div class="field">
-      <label>Chave Pix (CPF, CNPJ, e-mail, telefone ou chave aleatória)</label>
-      <input type="text" id="store-pix-key" placeholder="Ex.: 12345678900">
-      <p class="field-hint">Preenchendo isso, o carrinho passa a mostrar um QR Code e um código "Pix Copia e Cola" já com o valor do pedido, quando o cliente escolher pagar com Pix.</p>
-    </div>
-    <div class="row">
-      <div class="field">
-        <label>Nome do recebedor no Pix</label>
-        <input type="text" id="store-pix-name" placeholder="Ex.: Rey Pizzaria">
-      </div>
-      <div class="field">
-        <label>Cidade do recebedor no Pix</label>
-        <input type="text" id="store-pix-city" placeholder="Ex.: Rio de Janeiro">
-      </div>
-    </div>
-    <div class="field">
-      <label>Agente de impressão térmica</label>
-      <div class="print-token-row">
-        <input type="text" id="store-print-token" readonly placeholder="Nenhum token gerado ainda">
-        <button type="button" id="print-token-copy-btn">Copiar</button>
-        <button type="button" id="print-token-regenerate-btn">Gerar novo</button>
-      </div>
-      <p class="field-hint">Copie este token para dentro do arquivo imprimir_agent.py no computador da pizzaria, na linha PRINT_TOKEN. Gerar um novo invalida o anterior.</p>
-    </div>
-    <div class="field">
-      <label>Logo da pizzaria</label>
-      <input type="file" id="store-logo-file" accept="image/png,image/jpeg,image/webp,image/gif">
-      <div class="image-preview" id="store-logo-preview"><span>Nenhuma imagem selecionada</span></div>
-    </div>
+    <div class="panel-heading-row"><h2>Tamanhos das pizzas</h2><button type="button" class="add-item-btn" id="add-size-btn">+ Adicionar tamanho</button></div>
+    <p class="field-hint">O primeiro tamanho da lista é o tamanho base. O preço de cada pizza (no cardápio) vale para o tamanho base; os outros tamanhos somam a diferença de preço desta tabela. Pizza com preço 0 usa o preço da tabela.</p>
+    <div id="sizes-list"></div>
   </section>
 
   <section class="panel">
     <div class="panel-heading-row"><h2>Bordas recheadas</h2><button type="button" class="add-item-btn" id="add-borda-btn">+ Adicionar borda</button></div>
     <p class="field-hint">Bordas recheadas disponíveis (ex.: catupiry, cheddar). Essa opção aparece em todas as pizzas do cardápio e também nas promoções que incluem pizza.</p>
     <div id="bordas-list"></div>
+  </section>
+
+  </div>
+
+  <section class="panel" data-sub-label="Seções">
+    <div class="panel-heading-row"><h2>Seções do cardápio</h2><button type="button" class="add-item-btn" id="add-section-btn">+ Adicionar nova seção</button></div>
+    <p class="field-hint">Além de Pizzas, Salgados e Bebidas, você pode criar as seções que quiser (Sobremesas, Porções, Hambúrgueres...). Ao clicar no botão, o sistema pergunta o nome; a seção ganha o próprio painel para cadastrar produtos com foto e preço, e aparece sozinha no site do cliente.</p>
+    <div id="sections-manage-list"></div>
+  </section>
+
+  </div>
+
+  <div class="adm-view" data-view="vitrine" data-title="Vitrine" data-sub="O que o cliente vê no topo do site" hidden>
+  <section class="panel">
+    <div class="panel-heading-row"><h2>Promoções</h2><button type="button" class="add-item-btn add-promo-btn">+ Adicionar promoção</button></div>
+    <div id="promos-list"></div>
   </section>
 
   <section class="panel">
@@ -120,101 +164,24 @@
   </section>
 
   <section class="panel">
-    <h2>Mais pedidos</h2>
-    <p class="login-sub">Marque a caixa "Destacar" nos produtos do cardápio abaixo para que apareçam na fileira "🔥 Mais pedidos" no topo do site. Se nenhum produto for marcado, os 4 primeiros do cardápio aparecem automaticamente.</p>
+    <h2>Mais pedidos (destaques)</h2>
+    <p class="login-sub">Toque na estrela ★ dos produtos no Cardápio para que apareçam na fileira "🔥 Mais pedidos" no topo do site. Se nenhum produto for marcado, os 4 primeiros do cardápio aparecem automaticamente.</p>
+    <div class="adm-chips" id="featured-chips"></div>
+    <button type="button" class="adm-link" data-goto="cardapio">Escolher no cardápio →</button>
   </section>
 
   <section class="panel">
-    <div class="panel-heading-row"><h2>Promoções</h2><button type="button" class="add-item-btn add-promo-btn">+ Adicionar promoção</button></div>
-    <div id="promos-list"></div>
-  </section>
-
-  <section class="panel">
-    <div class="panel-heading-row"><h2>Tamanhos das pizzas</h2><button type="button" class="add-item-btn" id="add-size-btn">+ Adicionar tamanho</button></div>
-    <p class="field-hint">O primeiro tamanho da lista é o tamanho base. O preço de cada pizza (no cardápio) vale para o tamanho base; os outros tamanhos somam a diferença de preço desta tabela. Pizza com preço 0 usa o preço da tabela.</p>
-    <div id="sizes-list"></div>
-  </section>
-
-  <section class="panel">
-    <div class="panel-heading-row"><h2>Cardápio — Pizzas</h2><button type="button" class="add-item-btn" data-category="pizza">+ Adicionar pizza</button></div>
-    <div id="pizzas-list"></div>
-  </section>
-
-  <section class="panel">
-    <div class="panel-heading-row"><h2>Cardápio — Salgados</h2><button type="button" class="add-item-btn" data-category="salgado">+ Adicionar salgado</button></div>
-    <div id="salgados-list"></div>
-  </section>
-
-  <section class="panel">
-    <div class="panel-heading-row"><h2>Cardápio — Bebidas</h2><button type="button" class="add-item-btn" data-category="bebida">+ Adicionar bebida</button></div>
-    <div id="bebidas-list"></div>
-  </section>
-
-  <!-- Os painéis das seções novas entram aqui (admin.js), logo depois de Bebidas. -->
-  <div id="custom-sections-anchor"></div>
-
-  <section class="panel">
-    <div class="panel-heading-row"><h2>Seções do cardápio</h2><button type="button" class="add-item-btn" id="add-section-btn">+ Adicionar nova seção</button></div>
-    <p class="field-hint">Além de Pizzas, Salgados e Bebidas, você pode criar as seções que quiser (Sobremesas, Porções, Hambúrgueres...). Ao clicar no botão, o sistema pergunta o nome; a seção ganha o próprio painel para cadastrar produtos com foto e preço, e aparece sozinha no site do cliente.</p>
-    <div id="sections-manage-list"></div>
-  </section>
-
-  <section class="panel">
-    <h2>Senhas de acesso das telas</h2>
-    <p class="field-hint">Cada tela do sistema (cozinha, entregador, funcionários...) tem sua própria forma de entrar. Aqui vai um resumo de cada uma e como trocar a senha.</p>
-
-    <div class="access-page-block">
-      <h3 class="access-page-name">🍳 Cozinha <span class="access-page-path">/cozinha</span></h3>
-      <p class="field-hint">Entra com a senha <strong>ADMIN_PASSWORD</strong> do Render. Se quiser uma senha só da cozinha (sem dar acesso ao admin), crie no Render a variável <strong>COZINHA_PASSWORD</strong>: ela passa a valer no lugar.</p>
-    </div>
-
-    <div class="access-page-block">
-      <h3 class="access-page-name">🛵 Entregador <span class="access-page-path">/entregador</span></h3>
-      <p class="field-hint">Senha própria, separada das outras telas: só vê as entregas em rota e o botão de confirmar.</p>
-      <div class="field">
-        <label for="courier-password">Nova senha do entregador</label>
-        <div class="print-token-row">
-          <input type="text" id="courier-password" autocomplete="off" placeholder="Mínimo 8 caracteres">
-          <button type="button" id="courier-password-save-btn">Salvar senha</button>
-        </div>
-        <p class="field-hint" id="courier-password-status">Verificando...</p>
-      </div>
-    </div>
-
-    <div class="access-page-block" id="staff-code-block">
-      <h3 class="access-page-name">🧑‍🍳 Funcionários <span class="access-page-path">/funcionarios</span></h3>
-      <p class="field-hint">Entram com o <strong>código da noite</strong>: muda sozinho cada vez que a loja abre e vence quando ela fecha. Mande o código só para quem trabalha hoje — quem foi demitido não recebe o novo e não entra mais.</p>
-      <div class="staff-code-box">
-        <span class="staff-code" id="staff-code">······</span>
-        <div class="staff-code-actions">
-          <button type="button" class="add-item-btn" id="staff-code-copy">Copiar</button>
-          <a class="add-item-btn" id="staff-code-wa" target="_blank" rel="noopener">Enviar no WhatsApp</a>
-          <button type="button" class="add-item-btn" id="staff-code-new">Gerar outro código</button>
-        </div>
-      </div>
-      <p class="field-hint" id="staff-code-status">Carregando...</p>
-    </div>
-
-    <div class="access-page-block">
-      <h3 class="access-page-name">🔒 Administrador <span class="access-page-path">/admin</span></h3>
-      <p class="field-hint">Senha configurada no servidor (variável de ambiente). Não pode ser trocada por aqui — fale com quem cuida da hospedagem do site.</p>
+    <h2>Logo da pizzaria</h2>
+    <div class="field">
+      <input type="file" id="store-logo-file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Logo da pizzaria">
+      <div class="image-preview" id="store-logo-preview"><span>Nenhuma imagem selecionada</span></div>
     </div>
   </section>
+  </div>
 
-  <section class="panel">
-    <h2>Backups do cardápio</h2>
-    <p class="login-sub">Cada vez que você salva, o sistema guarda uma cópia dos produtos de antes. Se algum produto sumir, escolha um backup e clique em <strong>Recuperar</strong>: ele devolve só os produtos que estão faltando (não apaga nem muda nada do que já existe). Os horários são os do servidor.</p>
-    <div id="backups-list"><p class="field-hint">Carregando...</p></div>
-  </section>
-
-  <section class="panel">
-    <h2>Vendas dos funcionários (registro antigo)</h2>
-    <p class="field-hint">Vendas do antigo "Registrar venda". Os pedidos novos de mesa/retirada entram no histórico de pedidos abaixo.</p>
-    <div class="sales-stats" id="sales-stats"></div>
-    <div id="sales-table-wrap"></div>
-  </section>
-
-  <section class="panel">
+  <div class="adm-view" data-view="relatorios" data-title="Relatórios" data-sub="Pedidos, entregas e aberturas da loja" hidden>
+    <div class="adm-subtabs" role="tablist" aria-label="Tipo de relatório"></div>
+  <section class="panel" data-sub-label="Pedidos">
     <div class="panel-heading-row">
       <h2>Histórico de pedidos (cozinha)</h2>
       <div class="status-toggle" id="pedidos-period-toggle">
@@ -228,25 +195,25 @@
       <button type="button" data-delivery="all" class="active">Todos</button>
       <button type="button" data-delivery="Retirada no local">Retirada</button>
       <button type="button" data-delivery="Entrega (delivery)">Entrega</button>
+      <button type="button" data-delivery="Mesa">Mesa</button>
     </div>
     <p class="login-sub">Pedidos feitos pelos clientes no site (os mesmos que passam pelo <strong>/cozinha</strong>). Pedidos cancelados e pedidos que ainda não foram entregues não entram nas estatísticas abaixo — só conta o que já foi realmente entregue.</p>
-    <button type="button" class="delete-item-btn" id="pedidos-limpar-hoje-btn">🗑️ Apagar histórico de hoje</button>
-    <p class="field-hint">Apaga só os pedidos <strong>desta noite</strong> (o mesmo período do botão <strong>Noite</strong>) já <strong>entregues</strong> ou <strong>cancelados</strong>. Pedidos ainda em andamento não são apagados.</p>
-    <div class="pedidos-stats-btns">
-      <button type="button" class="add-item-btn" id="pedidos-pizzas-btn">🍕 Ver pizzas vendidas</button>
-      <button type="button" class="add-item-btn" id="pedidos-entregas-btn">🛵 Ver entregas</button>
-      <button type="button" class="add-item-btn" id="pedidos-pizzas-valor-btn">💰 Ver valor das pizzas (R$)</button>
-    </div>
     <div class="sales-stats" id="pedidos-pizzas-stats"></div>
     <div class="sales-stats" id="pedidos-entregas-stats"></div>
     <div class="sales-stats" id="pedidos-pizzas-valor-stats"></div>
     <div id="pedidos-table-wrap"></div>
 
+    <details class="adm-danger">
+      <summary>Mais ações</summary>
+    <button type="button" class="delete-item-btn" id="pedidos-limpar-hoje-btn">🗑️ Apagar histórico de hoje</button>
+      <p class="field-hint">Apaga só os pedidos <strong>desta noite</strong> (o mesmo período do botão <strong>Noite</strong>) já <strong>entregues</strong> ou <strong>cancelados</strong>. Pedidos ainda em andamento não são apagados.</p>
+    </details>
+
     <h3 class="store-sessions-title">Aberturas e fechamentos da loja</h3>
     <div id="store-sessions-table"></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" data-sub-label="Entregador">
     <h2>Entregas da noite (entregador)</h2>
     <p class="login-sub">A contagem começa quando o entregador entra em <strong>/entregador</strong> e termina quando ele toca em <strong>Fechar entregas</strong> — por isso cobre a noite inteira (das 18h às 2h), sem cortar à meia-noite.</p>
     <div class="sales-stats" id="courier-open-shift"></div>
@@ -260,11 +227,107 @@
     <div id="courier-shifts-table"></div>
   </section>
 
-  <div class="save-bar">
-    <button class="save-btn" id="save-btn">Salvar alterações</button>
+  <section class="panel" data-sub-label="Arquivo">
+    <h2>Vendas dos funcionários (registro antigo)</h2>
+    <p class="field-hint">Vendas do antigo "Registrar venda". Os pedidos novos de mesa/retirada entram no histórico de pedidos abaixo.</p>
+    <div class="sales-stats" id="sales-stats"></div>
+    <div id="sales-table-wrap"></div>
+  </section>
+
   </div>
 
-</main>
+  <div class="adm-view" data-view="ajustes" data-title="Ajustes" data-sub="Loja, pagamento, impressora e acessos" hidden>
+  <details class="panel adm-acc" id="acc-loja" open>
+    <summary><span><strong>Loja e horário</strong><small>Horário, endereço, entrega e WhatsApp</small></span></summary>
+    <div class="row">
+      <div class="field"><label for="hour-open">Abre às</label><input type="text" id="hour-open" placeholder="18:00"></div>
+      <div class="field"><label for="hour-close">Fecha às</label><input type="text" id="hour-close" placeholder="20:00"></div>
+    </div>
+    <div class="field"><label for="store-address">Endereço</label><input type="text" id="store-address"></div>
+    <div class="row">
+      <div class="field"><label for="store-delivery-time">Tempo de entrega (aparece no topo do site)</label><input type="text" id="store-delivery-time" placeholder="Ex.: 30 - 45min"></div>
+      <div class="field"><label for="store-min-order">Pedido mínimo (R$)</label><input type="number" min="0" step="0.5" id="store-min-order" placeholder="Ex.: 20"></div>
+    </div>
+    <div class="field"><label for="store-whatsapp">WhatsApp para receber os pedidos (com DDD, só números)</label><input type="text" id="store-whatsapp" placeholder="Ex.: 5521999998888"></div>
+  </details>
+
+  <details class="panel adm-acc">
+    <summary><span><strong>Pagamento Pix</strong><small>QR Code e Pix Copia e Cola no carrinho</small></span></summary>
+    <div class="field">
+      <label for="store-pix-key">Chave Pix (CPF, CNPJ, e-mail, telefone ou chave aleatória)</label>
+      <input type="text" id="store-pix-key" placeholder="Ex.: 12345678900">
+      <p class="field-hint">Preenchendo isso, o carrinho passa a mostrar um QR Code e um código "Pix Copia e Cola" já com o valor do pedido, quando o cliente escolher pagar com Pix.</p>
+    </div>
+    <div class="row">
+      <div class="field"><label for="store-pix-name">Nome do recebedor no Pix</label><input type="text" id="store-pix-name" placeholder="Ex.: Rey Pizzaria"></div>
+      <div class="field"><label for="store-pix-city">Cidade do recebedor no Pix</label><input type="text" id="store-pix-city" placeholder="Ex.: Rio de Janeiro"></div>
+    </div>
+  </details>
+
+  <details class="panel adm-acc">
+    <summary><span><strong>Impressora térmica</strong><small>Token do agente de impressão</small></span></summary>
+    <div class="field">
+      <label for="store-print-token">Token do agente de impressão</label>
+      <div class="print-token-row">
+        <input type="text" id="store-print-token" readonly placeholder="Nenhum token gerado ainda">
+        <button type="button" id="print-token-copy-btn">Copiar</button>
+        <button type="button" id="print-token-regenerate-btn">Gerar novo</button>
+      </div>
+      <p class="field-hint">Copie este token para dentro do arquivo imprimir_agent.py no computador da pizzaria, na linha PRINT_TOKEN. Gerar um novo invalida o anterior.</p>
+    </div>
+  </details>
+
+  <details class="panel adm-acc">
+    <summary><span><strong>Acessos das telas</strong><small>Cozinha, entregador, funcionários e admin</small></span></summary>
+    <div class="access-page-block">
+      <h3 class="access-page-name">🍳 Cozinha <span class="access-page-path">/cozinha</span></h3>
+      <p class="field-hint">Entra com a senha <strong>ADMIN_PASSWORD</strong> do Render. Se quiser uma senha só da cozinha (sem dar acesso ao admin), crie no Render a variável <strong>COZINHA_PASSWORD</strong>: ela passa a valer no lugar.</p>
+    </div>
+    <div class="access-page-block">
+      <h3 class="access-page-name">🛵 Entregador <span class="access-page-path">/entregador</span></h3>
+      <p class="field-hint">Senha própria, separada das outras telas: só vê as entregas em rota e o botão de confirmar.</p>
+      <div class="field">
+        <label for="courier-password">Nova senha do entregador</label>
+        <div class="print-token-row">
+          <input type="text" id="courier-password" autocomplete="off" placeholder="Mínimo 8 caracteres">
+          <button type="button" id="courier-password-save-btn">Salvar senha</button>
+        </div>
+        <p class="field-hint" id="courier-password-status">Verificando...</p>
+      </div>
+    </div>
+
+    <div class="access-page-block">
+      <h3 class="access-page-name">🧑‍🍳 Funcionários <span class="access-page-path">/funcionarios</span></h3>
+      <p class="field-hint">Entram com o código da noite, que fica na aba <button type="button" class="adm-link" data-goto="hoje">Hoje</button>.</p>
+    </div>
+    <div class="access-page-block">
+      <h3 class="access-page-name">🔒 Administrador <span class="access-page-path">/admin</span></h3>
+      <p class="field-hint">Senha configurada no servidor (variável de ambiente). Não pode ser trocada por aqui — fale com quem cuida da hospedagem do site.</p>
+    </div>
+  </details>
+
+  <details class="panel adm-acc">
+    <summary><span><strong>Backups do cardápio</strong><small>Recuperar produtos que sumiram</small></span></summary>
+    <p class="login-sub">Cada vez que você salva, o sistema guarda uma cópia dos produtos de antes. Se algum produto sumir, escolha um backup e clique em <strong>Recuperar</strong>: ele devolve só os produtos que estão faltando (não apaga nem muda nada do que já existe). Os horários são os do servidor.</p>
+    <div id="backups-list"><p class="field-hint">Carregando...</p></div>
+  </details>
+
+
+  <details class="panel adm-acc">
+    <summary><span><strong>Conta</strong><small>Sair do painel</small></span></summary>
+    <form method="post" action="/admin/logout"><button type="submit" class="delete-item-btn admin-logout-btn">Sair do painel</button></form>
+  </details>
+  </div>
+
+  <div class="save-bar" id="adm-save-bar" hidden>
+    <span class="adm-save-text"><strong>Alterações não salvas</strong></span>
+    <button type="button" class="adm-discard-btn" id="discard-btn">Descartar</button>
+    <button class="save-btn" id="save-btn">Salvar</button>
+  </div>
+
+  </main>
+  </div>
+</div>
 
 <div class="toast" id="toast">Alterações salvas</div>
 
@@ -306,6 +369,7 @@
 
 <script src="/static/live.js"></script>
 <script src="/static/novidades.js?v=20261205a"></script>
-<script src="/static/admin.js?v=20261206a"></script>
+<script src="/static/admin.js?v=20261206b"></script>
+<script src="/static/admin-shell.js?v=20261206b"></script>
 </body>
 </html>
