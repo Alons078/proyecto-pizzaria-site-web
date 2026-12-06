@@ -452,7 +452,17 @@ function urlBase64ToBytes(b64) {
 const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const IS_STANDALONE = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
+let pushState = "none";
+
 function setPushUI(state, detail) {
+  pushState = state;
+  const pushBanner = document.getElementById("d-push-banner");
+  if (pushBanner) {
+    pushBanner.hidden = !(state === "ask" || state === "ios-install" || state === "error");
+    pushBanner.innerHTML = state === "ios-install"
+      ? "No iPhone, os avisos com o app fechado só funcionam com o app na tela de início. <u>Ver como</u>"
+      : "Os avisos com o app fechado estão desligados. <u>Toque aqui</u> para ativar e não perder pedido pronto.";
+  }
   const btn = document.getElementById("d-push");
   const hint = document.getElementById("d-push-hint");
   const iosHelp = document.getElementById("d-ios-help");
@@ -734,6 +744,10 @@ document.getElementById("d-sound").addEventListener("click", async () => {
   if (ok) playAlarmSound();
 });
 document.getElementById("d-push").addEventListener("click", () => setupPush(true));
+document.getElementById("d-push-banner").addEventListener("click", () => {
+  if (pushState === "ios-install") openSheet();   // no iPhone mostra os passos para instalar
+  setupPush(true);
+});
 document.getElementById("d-push-test").addEventListener("click", testPush);
 /* Folha de ajustes (som, avisos, sair) */
 function openSheet() {
