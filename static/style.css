@@ -4108,3 +4108,15 @@ body.dv { min-height: 100vh; }
 @media (prefers-reduced-motion: reduce) { .dv-alarm, .dv-sheet { animation: none; } }
 .dv-tabs .d-chip { border-radius: 0; box-shadow: none; }
 .dv-time { margin-left: 6px; }
+.dv-tabs { gap: 18px; }
+.dv-cancel { display: flex; align-items: center; gap: 14px; margin: 16px -22px 0; padding: 16px 22px; background: #3a1416; border-top: 2px solid var(--tomato); border-bottom: 2px solid var(--tomato); color: var(--ink); }
+.dv-cancel[hidden] { display: none; }
+.dv-cancel p { flex: 1; margin: 0; font-size: 16px; line-height: 1.45; }
+.dv-cancel strong { color: #ff8a8d; }
+.dv-cancel button { min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #ff8a8d; background: transparent; color: #ff8a8d; font: 600 15px var(--font-body); cursor: pointer; }
+.dv-upcoming-note { margin: 16px 0 0; }
+.dv-upcoming .dv-name { font-size: 22px; }
+.dv-upcoming .dv-tag { color: var(--ink-soft); }
+.dv-upcoming.stage-preparando .dv-tag { color: var(--queijo); }
+.dv-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; overflow: visible; }
+.dv-tabs .d-chip { font-size: 15px; text-align: center; }

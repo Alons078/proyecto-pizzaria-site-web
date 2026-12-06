@@ -26,7 +26,10 @@ let wakeLock = null;
 let shiftBusy = false;
 let confirmId = null;         // pedido cujo "Confirmar entrega" está esperando o 2º toque
 let confirmTimer = null;
-let courierFilter = "all";    // "all" | "pronto" | "em_rota" — só filtra a lista já carregada; sobrevive aos refrescos
+let courierFilter = "all";    // "all" | "pronto" | "em_rota" | "cozinha" — só filtra a lista já carregada; sobrevive aos refrescos
+let upcoming = [];            // entregas ainda na cozinha (recebido/em preparo): sem alarme
+let cancelSeen = null;        // cancelamentos já conhecidos (null = ainda não carregou)
+const cancelAlerts = new Map();   // cancelamentos que o entregador ainda não viu
 
 function escapeHTML(value) {
   return String(value ?? "")
@@ -262,6 +265,7 @@ function updateFilterChips() {
     all: orders.length,
     pronto: orders.filter((o) => o.stage === "pronto").length,
     em_rota: orders.filter((o) => o.stage === "em_rota").length,
+    cozinha: upcoming.length,
   };
   document.querySelectorAll("#d-filter .d-chip").forEach((chip) => {
     const key = chip.dataset.filter;
@@ -277,6 +281,7 @@ function render() {
   document.getElementById("d-count").textContent = orders.length ? `(${orders.length})` : "";
   document.title = orders.length ? `(${orders.length}) Entregador · Rey Pizzaria` : "Entregador · Rey Pizzaria";
   updateFilterChips();
+  if (courierFilter === "cozinha") { renderUpcoming(list); return; }
   if (!orders.length) {
     list.innerHTML = `<div class="dv-empty"><p class="dv-empty-title">Nada para entregar agora.</p><p>Quando a cozinha deixar um pedido pronto, ele aparece aqui e o alarme toca.</p></div>`;
     return;
@@ -302,6 +307,48 @@ function render() {
     card.querySelector(".d-confirm-no")?.addEventListener("click", () => cancelAskDelivery());
     card.querySelector(".d-pickup")?.addEventListener("click", () => pickupOrder(id));
   });
+}
+
+/* Aba "Na cozinha": só para ver o que vem por aí (sem botões, sem alarme). */
+function renderUpcoming(list) {
+  if (!upcoming.length) {
+    list.innerHTML = `<div class="dv-empty"><p>Nenhuma entrega sendo preparada agora.</p></div>`;
+    return;
+  }
+  list.innerHTML = `<p class="dv-muted dv-small dv-upcoming-note">Entregas que a cozinha ainda está fazendo. Quando ficarem prontas, passam para “Prontas” e o alarme toca.</p>` +
+    upcoming.map((o) => {
+      const summary = itemsSummary(o);
+      return `
+      <article class="dv-order dv-upcoming stage-${escapeHTML(o.stage)}">
+        <p class="dv-order-top"><span class="dv-tag">${o.stage === "preparando" ? "Em preparo" : "Recebido"}</span>${o.age_min == null ? "" : `<span class="dv-time"> · ${o.age_min < 1 ? "chegou agora" : `chegou há ${o.age_min} min`}</span>`}<span class="dv-num">nº ${o.id}</span></p>
+        <h3 class="dv-name">${escapeHTML(o.customer_name || "Sem nome")}</h3>
+        <p class="dv-address">${escapeHTML(o.address || "Endereço não informado")}</p>
+        <p class="dv-muted dv-small">${escapeHTML(summary.line.replace(/🍕 |🧾 /g, ""))}${summary.names ? ` — ${escapeHTML(summary.names)}` : ""}</p>
+      </article>`;
+    }).join("");
+}
+
+/* Aviso de entrega cancelada (sem som): fica até tocar em "Entendi". */
+function updateCancelBanner() {
+  const box = document.getElementById("d-cancel");
+  if (!box) return;
+  if (!cancelAlerts.size) { box.hidden = true; return; }
+  const list = [...cancelAlerts.values()];
+  document.getElementById("d-cancel-text").innerHTML = list.length === 1
+    ? `O pedido <strong>nº ${list[0].id}</strong> foi cancelado${list[0].customer_name ? ` (${escapeHTML(list[0].customer_name)}${list[0].address ? `, ${escapeHTML(list[0].address)}` : ""})` : ""}. Não entregue.`
+    : `${list.length} pedidos foram cancelados: ${list.map((o) => `<strong>nº ${o.id}</strong>`).join(", ")}. Não entregue.`;
+  box.hidden = false;
+}
+
+function noteCancellations(cancelled) {
+  const ids = new Set((cancelled || []).map((o) => o.id));
+  if (cancelSeen !== null) {
+    (cancelled || []).forEach((o) => {
+      if (!cancelSeen.has(o.id)) { cancelAlerts.set(o.id, o); showToast(`Pedido nº ${o.id} cancelado`); }
+    });
+  }
+  cancelSeen = cancelSeen === null ? ids : new Set([...cancelSeen, ...ids]);
+  updateCancelBanner();
 }
 
 /* ---------- servidor ---------- */
@@ -342,6 +389,7 @@ async function loadOrders() {
       return;
     }
 
+    noteCancellations(data.cancelled);
     const ids = data.orders.map((o) => o.id);
     const readyIds = data.orders.filter((o) => o.stage === "pronto").map((o) => o.id);
     const routeIds = data.orders.filter((o) => o.stage === "em_rota").map((o) => o.id);
@@ -366,10 +414,11 @@ async function loadOrders() {
     if (confirmId !== null && !knownIds.has(confirmId)) confirmId = null;
     clearStaleNotifications(readyIds);
 
-    const signature = JSON.stringify(data.orders);
+    const signature = JSON.stringify([data.orders, data.upcoming]);
     if (signature !== lastSignature) {
       lastSignature = signature;
       orders = data.orders;
+      upcoming = data.upcoming || [];
       render();
     }
   } catch (error) {
@@ -671,6 +720,9 @@ function showLogin(message) {
   clearTimeout(confirmTimer);
   confirmId = null;
   knownReady = null;
+  cancelSeen = null;
+  cancelAlerts.clear();
+  updateCancelBanner();
   const msg = document.getElementById("d-closed-msg");
   msg.textContent = message || "";
   msg.style.display = message ? "block" : "none";
@@ -766,6 +818,11 @@ document.getElementById("d-sheet-backdrop").addEventListener("click", closeSheet
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
 document.getElementById("d-sound-banner").addEventListener("click", async () => {
   if (await unlockAudio()) { playAlarmSound(); showToast("Som ativado"); }
+});
+
+document.getElementById("d-cancel-ok").addEventListener("click", () => {
+  cancelAlerts.clear();
+  updateCancelBanner();
 });
 
 document.getElementById("d-alarm-stop").addEventListener("click", () => {

@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="/static/entregador-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261206e">
+<link rel="stylesheet" href="/static/style.css?v=20261206g">
 </head>
 <body class="dv">
 
@@ -50,6 +50,11 @@
       Os avisos com o app fechado estão desligados. <u>Toque aqui</u> para ativar e não perder pedido pronto.
     </button>
 
+    <div class="dv-cancel" id="d-cancel" hidden role="alert">
+      <p id="d-cancel-text"></p>
+      <button type="button" id="d-cancel-ok">Entendi</button>
+    </div>
+
     <div class="dv-alarm" id="d-alarm" style="display:none;" role="alert">
       <span id="d-alarm-text">Pedido pronto!</span>
       <button type="button" id="d-alarm-stop">Entendi</button>
@@ -64,6 +69,7 @@
       <button type="button" class="d-chip active" data-filter="all" aria-pressed="true">Todas <span class="d-chip-count">0</span></button>
       <button type="button" class="d-chip" data-filter="pronto" aria-pressed="false">Prontas <span class="d-chip-count">0</span></button>
       <button type="button" class="d-chip" data-filter="em_rota" aria-pressed="false">Em rota <span class="d-chip-count">0</span></button>
+      <button type="button" class="d-chip" data-filter="cozinha" aria-pressed="false">Cozinha <span class="d-chip-count">0</span></button>
     </div>
     <span id="d-count" hidden></span>
 
@@ -112,6 +118,6 @@
 <div class="toast" id="toast">Pedido atualizado</div>
 
 <script src="/static/live.js"></script>
-<script src="/static/entregador.js?v=20261206f"></script>
+<script src="/static/entregador.js?v=20261206g"></script>
 </body>
 </html>

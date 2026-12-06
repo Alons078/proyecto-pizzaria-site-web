@@ -1475,9 +1475,29 @@ def courier_orders():
         order["route_min"] = minutes if order["stage"] == "em_rota" else None
         order["ready_min"] = minutes if order["stage"] == "pronto" else None
         orders.append(order)
+    # Entregas que ainda estão na cozinha (recebido/em preparo): só para o
+    # entregador se organizar; a tela não toca alarme para elas.
+    upcoming = []
+    for order in db.list_kitchen_orders():
+        if order["stage"] not in ("confirmado", "preparando") or order["delivery_type"] != db.DELIVERY_TYPE_VALUE:
+            continue
+        try:
+            age = max(0, int((now - datetime.fromisoformat(order["created_at"])).total_seconds() // 60))
+        except (TypeError, ValueError):
+            age = None
+        upcoming.append({
+            "id": order["id"], "stage": order["stage"], "customer_name": order["customer_name"],
+            "address": order["address"], "items": order["items"], "age_min": age,
+        })
+    # Entregas canceladas há pouco: a tela mostra um aviso (sem som).
+    cancelled = [{"id": o["id"], "customer_name": o["customer_name"], "address": o["address"]}
+                 for o in db.list_recent_cancelled_orders(minutes=60)
+                 if o["delivery_type"] == db.DELIVERY_TYPE_VALUE]
     return jsonify({
         "ok": True,
         "orders": orders,
+        "upcoming": upcoming,
+        "cancelled": cancelled,
         "shift": db.get_open_courier_shift(),
         # True só para a sessão do ENTREGADOR (não para o admin espiando): a tela usa
         # isto para voltar ao login se o admin fechou a noite enquanto ele estava conectado.
