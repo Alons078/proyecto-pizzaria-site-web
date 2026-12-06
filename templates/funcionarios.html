@@ -7,46 +7,89 @@
 <title>Funcionários · Rey Pizzaria</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261205c">
+<link rel="stylesheet" href="/static/style.css?v=20261205f">
 </head>
 <body>
 
 <header class="top">
   <div class="brand"><span>Rey Pizzaria · Funcionários</span></div>
-  <a class="admin-nav" href="/">ver como cliente →</a>
 </header>
 
 <main class="wrap">
 
-  <section class="panel" id="pos-login">
-    <h2>Entrar no turno</h2>
-    <p class="login-sub">Digite a senha do seu turno para registrar as vendas.</p>
-    <p class="login-error" id="pos-login-error" style="display:none;"></p>
+  <section class="panel" id="staff-login">
+    <h2>Entrar</h2>
+    <p class="login-sub">Digite o código da noite (6 números). O gerente vê o código no painel admin.</p>
+    <p class="login-error" id="staff-login-error" style="display:none;"></p>
     <div class="field">
-      <label>Senha do turno</label>
-      <input type="password" id="pos-password" autocomplete="off">
+      <label for="staff-code-input">Código da noite</label>
+      <input type="text" id="staff-code-input" class="staff-code-input" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="000000">
     </div>
-    <button type="button" class="save-btn" id="pos-login-btn">Entrar</button>
+    <button type="button" class="save-btn" id="staff-login-btn">Entrar</button>
   </section>
 
-  <section class="panel" id="pos-panel" style="display:none;">
-    <div class="panel-heading-row">
-      <h2 id="pos-shift-name">Turno</h2>
-      <button type="button" class="add-item-btn" id="pos-logout-btn">Encerrar turno</button>
-    </div>
-    <p class="login-sub">Toque em + para adicionar produtos à venda atual e depois registre.</p>
-    <div id="pos-grid" class="pos-grid"></div>
+  <div id="staff-panel" style="display:none;">
+    <section class="panel">
+      <div class="panel-heading-row">
+        <h2>Novo pedido</h2>
+        <button type="button" class="add-item-btn" id="staff-logout-btn">Sair</button>
+      </div>
 
-    <div class="pos-cart-bar">
-      <div class="pos-cart-total">Total da venda: <strong id="pos-cart-total">R$ 0,00</strong></div>
-      <button type="button" class="save-btn" id="pos-register-btn">Registrar venda</button>
-    </div>
-  </section>
+      <div class="staff-seg" role="tablist">
+        <button type="button" class="staff-seg-btn is-active" data-mode="mesa">🍽️ Mesa</button>
+        <button type="button" class="staff-seg-btn" data-mode="retirada">🏪 Retirada</button>
+      </div>
+
+      <div class="staff-fields">
+        <div class="field" id="staff-table-field">
+          <label for="staff-table">Número da mesa</label>
+          <input type="text" id="staff-table" maxlength="10" inputmode="numeric" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="staff-name" id="staff-name-label">Nome do cliente (opcional)</label>
+          <input type="text" id="staff-name" maxlength="60" autocomplete="off">
+        </div>
+      </div>
+
+      <div id="staff-cart" class="staff-cart"></div>
+      <a href="/" class="add-item-btn staff-add-btn" id="staff-add-btn">+ Adicionar do cardápio</a>
+
+      <div class="staff-fields">
+        <div class="field">
+          <label for="staff-payment">Pagamento</label>
+          <select id="staff-payment" class="staff-select">
+            <option>Pagar no final</option>
+            <option>Dinheiro</option>
+            <option>Pix</option>
+            <option>Cartão</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="staff-notes">Observação</label>
+          <input type="text" id="staff-notes" maxlength="100" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="pos-cart-bar">
+        <div class="pos-cart-total">Total: <strong id="staff-total">R$ 0,00</strong></div>
+        <button type="button" class="save-btn" id="staff-send-btn">Enviar para a cozinha</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading-row">
+        <h2>Pedidos desta noite</h2>
+        <button type="button" class="add-item-btn" id="staff-refresh-btn">Atualizar</button>
+      </div>
+      <div id="staff-orders"></div>
+    </section>
+  </div>
 
 </main>
 
-<div class="toast" id="toast">Venda registrada</div>
+<div class="toast" id="toast"></div>
 
-<script src="/static/funcionarios.js"></script>
+<script src="/static/cart.js?v=20261205f"></script>
+<script src="/static/funcionarios.js?v=20261205f"></script>
 </body>
 </html>

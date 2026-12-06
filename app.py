@@ -375,6 +375,43 @@ def require_courier(view):
     return wrapped
 
 
+def _staff_night():
+    """(store_session_id, código) da noite aberta, ou None com a loja fechada.
+    Gera o código na primeira vez que alguém precisa dele naquela noite."""
+    sync_store_session_now()
+    sess = db.get_current_store_session()
+    if not sess or sess["closed_at"]:
+        return None
+    code = db.get_or_create_staff_code(sess["id"], f"{secrets.randbelow(1_000_000):06d}")
+    return sess["id"], code
+
+
+def _staff_fingerprint(sid, code):
+    return hashlib.sha256(f"{sid}:{code}".encode("utf-8")).hexdigest()[:16]
+
+
+def _staff_session_valid():
+    """Vale só na noite em que a pessoa entrou e com o código atual: a loja
+    fechar ou o admin gerar um código novo desconecta todo mundo."""
+    fp = session.get("staff_fp")
+    if not fp:
+        return None
+    night = _staff_night()
+    if not night or not hmac.compare_digest(fp, _staff_fingerprint(*night)):
+        session.pop("staff_fp", None)
+        return None
+    return night
+
+
+def require_staff(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not _staff_session_valid():
+            return jsonify({"ok": False, "error": "Código da noite expirado. Peça o código novo ao gerente."}), 401
+        return view(*args, **kwargs)
+    return wrapped
+
+
 def require_employee(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
@@ -1073,13 +1110,18 @@ def create_order():
     WhatsApp, só para que o agente de impressão da pizzaria possa
     imprimir o ticket. Não precisa de login — é o mesmo pedido que o
     cliente já vai mandar por WhatsApp de qualquer forma."""
+    return _create_order(request.get_json(silent=True) or {})
+
+
+def _create_order(body, staff=None):
+    """Valida e grava um pedido. staff = None (cliente) ou, para pedidos feitos
+    em /funcionarios: {"delivery_type", "customer_name", "label", "sid"}."""
     data = db.load_data(include_sales=False)
     store = data["store"]
     sync_store_session_now(store)
     if not is_open_now(store):
         return jsonify({"ok": False, "error": "A loja está fechada agora. Não é possível fazer pedidos fora do horário de funcionamento."}), 403
 
-    body = request.get_json(silent=True) or {}
     cart = body.get("items")
     if not isinstance(cart, list) or not cart or len(cart) > MAX_ORDER_ITEMS:
         return jsonify({"ok": False, "error": "Carrinho inválido."}), 400
@@ -1179,7 +1221,7 @@ def create_order():
         min_order = float(store.get("min_order") or 0)
     except (TypeError, ValueError):
         min_order = 0.0
-    if min_order > 0 and round(min_check_subtotal, 2) < round(min_order, 2):
+    if not staff and min_order > 0 and round(min_check_subtotal, 2) < round(min_order, 2):
         return jsonify({"ok": False, "code": "min_order",
                         "error": f"Pedido mínimo de R$ {min_order:.2f}".replace(".", ",") + " (sem contar a taxa de entrega)."}), 400
 
@@ -1190,6 +1232,9 @@ def create_order():
     # endereço. Guardá-lo fazia o ticket impresso sair com endereço e o
     # pedido ser entregue sem a taxa. Só vale endereço em "Entrega (delivery)".
     if delivery_type != "Entrega (delivery)":
+        address = ""
+    if staff:
+        delivery_type = staff["delivery_type"]
         address = ""
 
     # Taxa de entrega: o servidor confere de novo se o endereço cita uma zona
@@ -1225,8 +1270,8 @@ def create_order():
 
     order = {
         "created_at": db.datetime_now_iso(),
-        "customer_name": str(body.get("customer_name") or "")[:120],
-        "customer_phone": str(body.get("customer_phone") or "")[:30],
+        "customer_name": (staff["customer_name"] if staff else str(body.get("customer_name") or ""))[:120],
+        "customer_phone": "" if staff else str(body.get("customer_phone") or "")[:30],
         "delivery_type": delivery_type,
         "address": address,
         "payment_method": payment_method,
@@ -1244,6 +1289,8 @@ def create_order():
         "track_token": secrets.token_urlsafe(12),
     }
     order_id = db.insert_order(order)
+    if staff:
+        db.insert_staff_order(order_id, staff["sid"], staff["label"], order["created_at"])
     return jsonify({"ok": True, "order_id": order_id, "track_token": order["track_token"]})
 
 
@@ -1345,6 +1392,7 @@ def kitchen_orders():
     now = db.now_store()
     for order in orders:
         order["is_delivery"] = order["delivery_type"] == db.DELIVERY_TYPE_VALUE
+        order["is_mesa"] = order["delivery_type"] == STAFF_MESA_TYPE
         # Minutos desde que o pedido chegou (calculado no servidor, pra não
         # depender do fuso horário do navegador).
         try:
@@ -1356,6 +1404,7 @@ def kitchen_orders():
         "id": o["id"],
         "customer_name": o["customer_name"],
         "is_delivery": o["delivery_type"] == db.DELIVERY_TYPE_VALUE,
+        "is_mesa": o["delivery_type"] == STAFF_MESA_TYPE,
         "address": o["address"],
         "payment_method": o["payment_method"],
         "notes": o["notes"],
@@ -1376,6 +1425,7 @@ def kitchen_advance_order(order_id):
     if not updated:
         return jsonify({"ok": False, "error": "Esse pedido já mudou de etapa. Atualizando a lista..."}), 409
     updated["is_delivery"] = updated["delivery_type"] == db.DELIVERY_TYPE_VALUE
+    updated["is_mesa"] = updated["delivery_type"] == STAFF_MESA_TYPE
     if updated["stage"] == "pronto" and updated["is_delivery"]:
         _notify_courier_ready(updated)
     return jsonify({"ok": True, "order": updated})
@@ -1848,6 +1898,7 @@ def kitchen_edit_order(order_id):
     if body.get("reprint"):
         updated = db.requeue_print(order_id) or updated
     updated["is_delivery"] = updated["delivery_type"] == db.DELIVERY_TYPE_VALUE
+    updated["is_mesa"] = updated["delivery_type"] == STAFF_MESA_TYPE
     return jsonify({"ok": True, "order": updated})
 
 
@@ -2322,6 +2373,131 @@ def register_sale():
     # dados — é essa a mudança que evita que vendas simultâneas se atropelem.
     sale["id"] = db.insert_sale(sale)
     return jsonify({"ok": True, "sale": sale})
+
+
+# ---------- funcionários: pedidos de mesa/retirada com o código da noite ----------
+
+STAFF_MESA_TYPE = "Mesa"
+STAFF_RETIRADA_TYPE = "Retirada no local"
+STAFF_PAYMENTS = ("Pagar no final", "Dinheiro", "Pix", "Cartão")
+
+
+@app.route("/api/funcionarios/login", methods=["POST"])
+@rate_limit("staff_login", max_hits=8, window_seconds=300)
+def staff_login():
+    body = request.get_json(silent=True) or {}
+    code = "".join(ch for ch in str(body.get("code") or "") if ch.isdigit())[:6]
+    if len(code) != 6:
+        return jsonify({"ok": False, "error": "Digite o código de 6 números."}), 400
+    if _login_globally_blocked("staff"):
+        return jsonify({"ok": False, "error": LOGIN_BLOCKED_MESSAGE}), 429
+    night = _staff_night()
+    if not night:
+        return jsonify({"ok": False, "error": "A loja está fechada. O código da noite aparece quando a loja abre."}), 403
+    if not hmac.compare_digest(code, night[1]):
+        _record_login_failure("staff")
+        return jsonify({"ok": False, "error": "Código incorreto."}), 401
+    session["staff_fp"] = _staff_fingerprint(*night)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/funcionarios/logout", methods=["POST"])
+def staff_logout():
+    session.pop("staff_fp", None)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/funcionarios/sessao", methods=["GET"])
+def staff_session_status():
+    return jsonify({"ok": bool(_staff_session_valid())})
+
+
+def _staff_order_view(o):
+    return {
+        "id": o["id"],
+        "label": o.get("staff_label") or o["customer_name"],
+        "delivery_type": o["delivery_type"],
+        "is_mesa": o["delivery_type"] == STAFF_MESA_TYPE,
+        "items": o["items"],
+        "total": o["total"],
+        "payment_method": o["payment_method"],
+        "notes": o["notes"],
+        "stage": o["stage"],
+        "created_at": o["created_at"],
+        "stage_updated_at": o["stage_updated_at"],
+        "price_alert": o.get("price_alert") or "",
+    }
+
+
+@app.route("/api/funcionarios/pedidos", methods=["GET"])
+@require_staff
+def staff_list_orders():
+    sid, _ = _staff_session_valid()
+    return jsonify({"ok": True, "orders": [_staff_order_view(o) for o in db.list_staff_orders(sid)]})
+
+
+@app.route("/api/funcionarios/pedidos", methods=["POST"])
+@rate_limit("staff_order", max_hits=60, window_seconds=600)
+@require_staff
+def staff_create_order():
+    sid, _ = _staff_session_valid()
+    body = request.get_json(silent=True) or {}
+    mode = body.get("mode")
+    name = " ".join(str(body.get("customer_name") or "").split())[:60]
+    if mode == "mesa":
+        table = " ".join(str(body.get("table") or "").split())[:10]
+        if not table:
+            return jsonify({"ok": False, "error": "Digite o número da mesa."}), 400
+        label = f"Mesa {table}"
+        staff = {"delivery_type": STAFF_MESA_TYPE, "label": label,
+                 "customer_name": f"{label} · {name}" if name else label}
+    elif mode == "retirada":
+        if not name:
+            return jsonify({"ok": False, "error": "Digite o nome de quem vai retirar."}), 400
+        staff = {"delivery_type": STAFF_RETIRADA_TYPE, "label": f"Retirada · {name}", "customer_name": name}
+    else:
+        return jsonify({"ok": False, "error": "Escolha Mesa ou Retirada."}), 400
+    staff["sid"] = sid
+    payment = body.get("payment_method")
+    body = {
+        "items": body.get("items"),
+        "payment_method": payment if payment in STAFF_PAYMENTS else STAFF_PAYMENTS[0],
+        "notes": body.get("notes"),
+    }
+    return _create_order(body, staff=staff)
+
+
+@app.route("/api/funcionarios/pedidos/<int:order_id>/entregue", methods=["POST"])
+@require_staff
+def staff_mark_delivered(order_id):
+    """Garçom/balcão marca 'entregue' um pedido PRONTO feito nesta noite."""
+    sid, _ = _staff_session_valid()
+    if db.staff_order_session(order_id) != sid:
+        return jsonify({"ok": False, "error": "Pedido não encontrado."}), 404
+    updated = db.advance_order_stage(order_id, "pronto")
+    if not updated or updated["stage"] != "entregue":
+        return jsonify({"ok": False, "error": "O pedido ainda não está pronto (ou já foi entregue)."}), 409
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/codigo-noite", methods=["GET"])
+@require_admin
+def admin_staff_code():
+    night = _staff_night()
+    return jsonify({"ok": True, "open": bool(night), "code": night[1] if night else None})
+
+
+@app.route("/api/admin/codigo-noite/novo", methods=["POST"])
+@require_admin
+def admin_staff_code_new():
+    night = _staff_night()
+    if not night:
+        return jsonify({"ok": False, "error": "A loja está fechada. O código é criado quando a loja abre."}), 409
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    while code == night[1]:
+        code = f"{secrets.randbelow(1_000_000):06d}"
+    db.set_staff_code(night[0], code)
+    return jsonify({"ok": True, "open": True, "code": code})
 
 
 # ---------- upload de imagens (somente admin) ----------

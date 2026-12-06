@@ -2090,6 +2090,57 @@ document.getElementById("courier-password-save-btn").addEventListener("click", a
   }
 });
 
+/* ---------- código da noite dos funcionários ---------- */
+
+function renderStaffCode(data) {
+  const codeEl = document.getElementById("staff-code");
+  const status = document.getElementById("staff-code-status");
+  const wa = document.getElementById("staff-code-wa");
+  const has = Boolean(data && data.open && data.code);
+  codeEl.textContent = has ? data.code : "······";
+  ["staff-code-copy", "staff-code-new"].forEach((id) => { document.getElementById(id).disabled = !has; });
+  wa.style.display = has ? "" : "none";
+  if (has) {
+    const link = `${location.origin}/funcionarios`;
+    wa.href = `https://wa.me/?text=${encodeURIComponent(`Código da noite Rey Pizzaria: ${data.code}\nEntrar: ${link}`)}`;
+    status.textContent = "Válido até a loja fechar. \"Gerar outro código\" desconecta na hora quem estiver dentro.";
+  } else {
+    status.textContent = "Loja fechada: o código da noite aparece quando a loja abrir.";
+  }
+}
+
+async function loadStaffCode() {
+  if (!document.getElementById("staff-code")) return;
+  try {
+    const res = await fetch("/api/admin/codigo-noite", { cache: "no-store" });
+    renderStaffCode(await res.json());
+  } catch (_) {
+    document.getElementById("staff-code-status").textContent = "Não foi possível carregar o código.";
+  }
+}
+
+document.getElementById("staff-code-copy")?.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(document.getElementById("staff-code").textContent);
+    showToast("Código copiado");
+  } catch (_) {
+    showToast("Não deu para copiar. Anote o código.");
+  }
+});
+
+document.getElementById("staff-code-new")?.addEventListener("click", async () => {
+  if (!window.confirm("Gerar outro código agora?\n\nTodos os funcionários conectados saem e precisam do código novo.")) return;
+  try {
+    const res = await fetch("/api/admin/codigo-noite/novo", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || "Não foi possível gerar o código.");
+    renderStaffCode(data);
+    showToast("Código novo gerado");
+  } catch (error) {
+    showToast(error.message || "Erro ao gerar o código");
+  }
+});
+
 /* Novidades do desenvolvedor: aparecem sempre que o admin entra (1 vez por
  * login), até ele clicar em "Não mostrar novamente" naquele aviso. */
 const NV_SHOWN_KEY = "rey-nv-shown";
@@ -2290,6 +2341,7 @@ initAccessPagesLinks();
 loadData();
 loadBackups();
 loadCourierStatus();
+loadStaffCode();
 showDevNotices();
 loadSales();
 loadPedidosHistorico();

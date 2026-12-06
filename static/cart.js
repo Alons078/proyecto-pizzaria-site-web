@@ -9,7 +9,16 @@
  * quantidades quando o mesmo produto é adicionado de novo.
  */
 
-const CART_STORAGE_KEY = "rey_pizzaria_cart_v1";
+/* Modo funcionário: /funcionarios liga esta marca (só nesta aba) para o
+ * funcionário montar pedidos de mesa/retirada com o mesmo cardápio do
+ * cliente, num carrinho separado. */
+const CART_STAFF_FLAG = "rey_staff_mode";
+function cartIsStaffMode() {
+  if (location.pathname === "/funcionarios") return true;
+  try { return sessionStorage.getItem(CART_STAFF_FLAG) === "1"; } catch (_) { return false; }
+}
+
+const CART_STORAGE_KEY = cartIsStaffMode() ? "rey_pizzaria_cart_staff_v1" : "rey_pizzaria_cart_v1";
 
 const CART_MAX_AGE_MS = 60 * 60 * 1000;   // item fica no máximo 1 hora no carrinho
 let cartExpiredNames = [];                 // removidos por tempo (aviso na página do carrinho)
@@ -306,6 +315,7 @@ function cartGoToTracking(orderPromise) {
 }
 
 function cartShowTrackingPill() {
+  if (cartIsStaffMode()) return;
   const order = cartLastOrder();
   if (!order || !document.body || document.getElementById("track-pill")) return;
   const link = document.createElement("a");
@@ -495,6 +505,27 @@ function cartUpdateBadge() {
     }
   }
   cartLastBadgeCount = count;
+  cartStaffBannerUpdate(count);
+}
+
+/* Barra fixa do modo funcionário, com atalho de volta ao pedido. */
+function cartStaffBannerUpdate(count) {
+  const bar = document.getElementById("staff-mode-bar");
+  if (bar) bar.querySelector("strong").textContent = `${count} ${count === 1 ? "item" : "itens"}`;
+}
+
+function cartInitStaffMode() {
+  if (!cartIsStaffMode() || location.pathname === "/funcionarios") return;
+  if (location.pathname === "/carrinho") { location.replace("/funcionarios"); return; }
+  document.querySelectorAll('a[href="/carrinho"]').forEach((a) => { a.href = "/funcionarios"; });
+  const bar = document.createElement("a");
+  bar.id = "staff-mode-bar";
+  bar.className = "staff-mode-bar";
+  bar.href = "/funcionarios";
+  bar.innerHTML = `<span>🧑‍🍳 Modo funcionário · <strong></strong></span><span>Ver pedido →</span>`;
+  document.body.appendChild(bar);
+  document.body.classList.add("is-staff-mode");
+  cartStaffBannerUpdate(cartCount(cartLoad()));
 }
 
 /*
@@ -618,7 +649,7 @@ function cartShowAddedPopup({ name, showDrinks } = {}) {
       ${showDrinks ? `<div class="drinks-slot"></div>` : ""}
       <div class="cart-added-actions">
         <a href="/" class="cart-added-continue">Continuar comprando</a>
-        <a href="/carrinho" class="cart-added-pay">Ir pagar →</a>
+        <a href="${cartIsStaffMode() ? "/funcionarios" : "/carrinho"}" class="cart-added-pay">${cartIsStaffMode() ? "Ver pedido →" : "Ir pagar →"}</a>
       </div>
       <button type="button" class="cart-added-off">Não mostrar mais</button>
     </div>`;
@@ -638,3 +669,5 @@ function cartShowAddedPopup({ name, showDrinks } = {}) {
   overlay.querySelector(".cart-added-pay").focus();
   return true;
 }
+
+cartInitStaffMode();

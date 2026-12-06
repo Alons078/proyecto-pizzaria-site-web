@@ -3733,3 +3733,155 @@ body.nv-open { overflow: hidden; }
 .drink-add { width: 100%; margin-top: 2px; padding: 7px 6px; border: 1px solid var(--ember); border-radius: 999px; background: transparent; color: var(--ember); font-size: 12px; font-weight: 600; cursor: pointer; }
 .drink-add.is-added { background: var(--ember); color: #1a0f08; }
 @media (prefers-reduced-motion: reduce) { .cart-added-overlay, .cart-added-card { animation: none; } .cart-added-check circle, .cart-added-check path { animation: none; stroke-dashoffset: 0; } }
+
+/* ---------- funcionários: pedidos de mesa/retirada ---------- */
+.staff-code-input {
+  font-family: var(--font-mono);
+  font-size: 26px !important;
+  letter-spacing: 0.35em;
+  text-align: center;
+}
+
+.staff-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 4px 0 16px;
+}
+
+.staff-seg-btn {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font: 600 15px var(--font-body);
+  cursor: pointer;
+}
+
+.staff-seg-btn.is-active {
+  background: var(--ember);
+  border-color: var(--ember);
+  color: #1a0f08;
+}
+
+.staff-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 14px;
+}
+
+.staff-select {
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: var(--ink);
+  font: 14px var(--font-body);
+}
+
+.staff-cart { margin: 6px 0 10px; display: grid; gap: 8px; }
+
+.staff-cart-line {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.staff-cart-name { font-weight: 600; font-size: 14px; }
+
+.staff-cart-sub {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ember-dark);
+}
+
+.staff-cart-line .pos-stepper { justify-content: flex-start; }
+
+.staff-add-btn {
+  display: inline-block;
+  text-decoration: none;
+  margin-bottom: 16px;
+}
+
+.staff-order {
+  border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--ember);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--paper);
+}
+
+.staff-order.stage-pronto { border-left-color: #3ecf8e; }
+.staff-order.is-done { opacity: 0.55; border-left-color: var(--line-strong); }
+
+.staff-order-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.staff-stage {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+
+.staff-order.stage-pronto .staff-stage { border-color: #3ecf8e; color: #3ecf8e; }
+
+.staff-order-items { margin: 8px 0 4px; padding-left: 18px; font-size: 14px; }
+
+.staff-deliver-btn { margin-top: 10px; }
+
+.staff-done-title { margin-top: 18px; }
+
+/* Barra do modo funcionário no cardápio */
+.staff-mode-bar {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 900;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--ember);
+  color: #1a0f08;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+body.is-staff-mode { padding-bottom: 76px; }
+
+/* Código da noite no admin */
+.staff-code-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.staff-code {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  letter-spacing: 0.3em;
+  color: var(--ember-dark);
+}
+
+.staff-code-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.staff-code-actions a.add-item-btn { text-decoration: none; }
+body.is-staff-mode .rpa-fab,
+body.is-staff-mode .rpa-panel { display: none !important; }
