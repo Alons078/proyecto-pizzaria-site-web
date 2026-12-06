@@ -506,6 +506,20 @@ function cartUpdateBadge() {
   }
   cartLastBadgeCount = count;
   cartStaffBannerUpdate(count);
+  cartBottomBarUpdate();
+}
+
+/* Barra "2 itens · Ver carrinho · R$ 72,00" no fim da tela (página inicial). */
+function cartBottomBarUpdate() {
+  const bar = document.getElementById("cl-cartbar");
+  if (!bar) return;
+  const cart = cartLoad();
+  const count = cartCount(cart);
+  bar.hidden = count === 0 || cartIsStaffMode();
+  document.body.classList.toggle("has-cartbar", !bar.hidden);
+  if (bar.hidden) return;
+  document.getElementById("cl-cartbar-count").textContent = `${count} ${count === 1 ? "item" : "itens"}`;
+  document.getElementById("cl-cartbar-total").textContent = cartFormatPrice(cartTotal(cart));
 }
 
 /* Barra fixa do modo funcionário, com atalho de volta ao pedido. */
