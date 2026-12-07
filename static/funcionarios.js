@@ -110,6 +110,7 @@ function renderCart() {
     });
   }
   document.getElementById("staff-total").textContent = formatPrice(cartTotal(cart));
+  if (window.staffMenuRefresh) window.staffMenuRefresh();
 }
 
 /* ---------- sessão ---------- */
@@ -127,6 +128,7 @@ function showPanel() {
   restoreForm();
   renderCart();
   loadOrders();
+  if (window.staffMenuInit) window.staffMenuInit();
 }
 
 async function checkSession() {

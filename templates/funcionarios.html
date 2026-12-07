@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css?v=20261205f">
+<link rel="stylesheet" href="/static/funcionarios.css?v=20261207a">
 </head>
 <body>
 
@@ -51,8 +52,18 @@
         </div>
       </div>
 
+      <div class="sm-box">
+        <div class="sm-search">
+          <input type="search" id="sm-q" placeholder="Buscar no cardápio" autocomplete="off" enterkeyhint="search" aria-label="Buscar no cardápio">
+          <button type="button" id="sm-clear" aria-label="Limpar busca" hidden>×</button>
+        </div>
+        <div class="sm-chips" id="sm-chips"></div>
+        <div id="sm-list"><div class="empty-items">Carregando cardápio…</div></div>
+      </div>
+
+      <h3 class="pos-category-title">Itens do pedido</h3>
       <div id="staff-cart" class="staff-cart"></div>
-      <a href="/" class="add-item-btn staff-add-btn" id="staff-add-btn">+ Adicionar do cardápio</a>
+      <a href="/" class="add-item-btn staff-add-btn" id="staff-add-btn">Promoções (cardápio completo)</a>
 
       <div class="staff-fields">
         <div class="field">
@@ -87,9 +98,12 @@
 
 </main>
 
+<div class="sm-scrim" id="sm-scrim" hidden><div class="sm-sheet" id="sm-sheet" role="dialog" aria-modal="true" aria-label="Opções da pizza"></div></div>
+
 <div class="toast" id="toast"></div>
 
 <script src="/static/cart.js?v=20261205f"></script>
-<script src="/static/funcionarios.js?v=20261205f"></script>
+<script src="/static/funcionarios.js?v=20261207a"></script>
+<script src="/static/funcionarios_menu.js?v=20261207a"></script>
 </body>
 </html>
