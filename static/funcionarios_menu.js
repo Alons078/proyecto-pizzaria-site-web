@@ -15,6 +15,8 @@ const smSizes = () => (smData && Array.isArray(smData.pizza_sizes) ? smData.pizz
 const smBordas = () => (smData && smData.store && Array.isArray(smData.store.bordas) ? smData.store.bordas : []);
 const smItems = () => (smData && Array.isArray(smData.items) ? smData.items : []);
 const smById = (id) => smItems().find((i) => String(i.id) === String(id));
+const smPromos = () => (smData && Array.isArray(smData.promotions) ? smData.promotions : []);
+const smPromoById = (id) => smPromos().find((p) => String(p.id) === String(id));
 const smEl = (id) => document.getElementById(id);
 
 function smMaxFlavors(size) {
@@ -62,6 +64,7 @@ async function smLoad() {
 function smCategories() {
   const items = smItems();
   const cats = [{ id: "todos", name: "Todos" }];
+  if (smPromos().length) cats.push({ id: "promocoes", name: "Promoções" });
   Object.keys(SM_CATS).forEach((id) => {
     if (items.some((i) => i.category === id)) cats.push({ id, name: SM_CATS[id] });
   });
@@ -80,14 +83,25 @@ function smRender() {
     .join("");
 
   const q = smNorm(smQuery.trim());
-  const rows = smItems().filter((i) => (smCat === "todos" || i.category === smCat) && smNorm(i.name).includes(q));
+  const promos = (smCat === "todos" || smCat === "promocoes")
+    ? smPromos().filter((p) => smNorm(p.name).includes(q)) : [];
+  const rows = smCat === "promocoes" ? []
+    : smItems().filter((i) => (smCat === "todos" || i.category === smCat) && smNorm(i.name).includes(q));
   smEl("sm-clear").hidden = !smQuery;
-  if (!rows.length) {
+  if (!rows.length && !promos.length) {
     smEl("sm-list").innerHTML = `<div class="empty-items">${q ? `Nenhum item com "${escapeHTML(smQuery.trim())}"` : "Nenhum item neste cardápio."}</div>`;
     return;
   }
   const sizes = smSizes();
-  smEl("sm-list").innerHTML = rows.map((item) => {
+  const promoHTML = promos.map((p) => {
+    const n = smPromoInCart(p.id);
+    const sizesTxt = (p.slots || []).filter((sl) => sl.category === "pizza" && sl.size_name).map((sl) => sl.size_name).join(" + ");
+    return `<div class="sm-item is-promo">
+      <div class="sm-info"><b>${escapeHTML(p.name)}</b><span>${formatPrice(p.price)}${sizesTxt ? ` · ${escapeHTML(sizesTxt)}` : ""} · <em class="good">Promoção</em></span></div>
+      <button type="button" class="sm-add" data-promo="${escapeHTML(p.id)}" aria-label="Escolher ${escapeHTML(p.name)}">+${n ? `<i>${n}</i>` : ""}</button>
+    </div>`;
+  }).join("");
+  smEl("sm-list").innerHTML = promoHTML + rows.map((item) => {
     const off = item.available === false;
     const isPizza = item.category === "pizza";
     const n = smInCart(item.id);
@@ -114,6 +128,12 @@ function smRender() {
       ${control}
     </div>`;
   }).join("");
+}
+
+function smPromoInCart(id) {
+  return cartLoad()
+    .filter((l) => l.type === "promotion" && String(l.id) === String(id))
+    .reduce((sum, l) => sum + l.qty, 0);
 }
 
 function smAddSimple(id) {
@@ -228,6 +248,7 @@ function smCloseSheet() {
 function smDrawSheet() {
   const s = smSheet;
   if (!s) return;
+  if (s.kind === "promo") { smDrawPromo(); return; }
   const box = smEl("sm-sheet");
   const top = box.scrollTop;
   const sizes = smSizes();
@@ -295,13 +316,156 @@ function smConfirm() {
   showToast(`Adicionado: ${name}`);
 }
 
+/* ---------- janela da promoção (sabor, meio a meio e borda por pizza) ---------- */
+
+function smPromoOptions(slot) {
+  return smItems().filter((i) => i.category === slot.category && i.available !== false);
+}
+
+function smOpenPromo(id) {
+  const promo = smPromoById(id);
+  if (!promo) return;
+  smSheet = {
+    kind: "promo", promo, qty: 1, tried: false,
+    slots: (promo.slots || []).map(() => ({ mode: "one", ids: [null, null], bordaId: null })),
+  };
+  smDrawSheet();
+  smEl("sm-scrim").hidden = false;
+  document.body.classList.add("sm-lock");
+}
+
+function smSlotSel(i) {
+  const st = smSheet.slots[i];
+  if (st.mode === "split") {
+    return st.ids[0] != null && st.ids[1] != null ? { mode: "split", ids: [st.ids[0], st.ids[1]] } : null;
+  }
+  return st.ids[0] != null ? { mode: "one", ids: [st.ids[0]] } : null;
+}
+
+function smSlotBorda(i) {
+  const id = smSheet.slots[i].bordaId;
+  return id == null ? null : smBordas().find((b) => String(b.id) === String(id)) || null;
+}
+
+function smPromoPrice() {
+  const s = smSheet;
+  let total = Number(s.promo.price || 0);
+  s.slots.forEach((st, i) => {
+    const sel = smSlotSel(i);
+    if (sel) sel.ids.forEach((id) => { total += Number(smById(id)?.promo_extra || 0); });
+    const b = smSlotBorda(i);
+    if (b) total += Number(b.price || 0);
+  });
+  return total;
+}
+
+function smPromoComplete() {
+  return smSheet.slots.every((_, i) => smSlotSel(i) !== null);
+}
+
+function smPromoName() {
+  const s = smSheet;
+  const parts = (s.promo.slots || []).map((slot, i) => {
+    const sel = smSlotSel(i);
+    if (!sel) return "";
+    const names = sel.ids.map((id) => smById(id)?.name || "").filter(Boolean);
+    let chosen = names[0] || "";
+    if (sel.mode === "split" && names.length === 2) chosen = names[0] === names[1] ? names[0] : `Meia ${names[0]} / Meia ${names[1]}`;
+    if (!chosen) return "";
+    const b = smSlotBorda(i);
+    if (b) chosen += ` + Borda de ${b.name}`;
+    const base = slot.label || `Escolha ${i + 1}`;
+    return `${base}${slot.size_name ? ` (${slot.size_name})` : ""}: ${chosen}`;
+  }).filter(Boolean);
+  return `${s.promo.name} (${parts.join(" | ")})`;
+}
+
+function smDrawPromo() {
+  const s = smSheet;
+  const box = smEl("sm-sheet");
+  const top = box.scrollTop;
+  const bordas = smBordas();
+  const extra = (it) => (Number(it.promo_extra || 0) > 0 ? ` (+${formatPrice(it.promo_extra)})` : "");
+  const opts = (list, sel, placeholder) => `${placeholder ? `<option value="">${placeholder}</option>` : ""}${list.map((it) =>
+    `<option value="${escapeHTML(it.id)}"${String(sel) === String(it.id) ? " selected" : ""}>${escapeHTML(it.name)}${extra(it)}</option>`).join("")}`;
+
+  let html = `<div class="sm-sheet-head"><h4>${escapeHTML(s.promo.name)}</h4><button type="button" class="sm-x" data-sx="close" aria-label="Fechar">×</button></div>
+    <p class="field-hint">Preço base ${formatPrice(s.promo.price)}. Sabores com adicional somam ao preço.</p>`;
+
+  (s.promo.slots || []).forEach((slot, i) => {
+    const st = s.slots[i];
+    const list = smPromoOptions(slot);
+    const isPizza = slot.category === "pizza";
+    const canSplit = isPizza && list.length >= 2;
+    if (!canSplit) st.mode = "one";
+    const missing = s.tried && !smSlotSel(i);
+    html += `<div class="sm-slot${missing ? " is-missing" : ""}">
+      <div class="sm-slot-title">${escapeHTML(slot.label || `Escolha ${i + 1}`)}${slot.size_name ? ` · ${escapeHTML(slot.size_name)}` : ""}</div>`;
+    if (canSplit) {
+      html += `<button type="button" class="sm-sw${st.mode === "split" ? " is-on" : ""}" data-sx="pmode" data-slot="${i}"><span>Meio a meio</span><i></i></button>`;
+    }
+    if (st.mode === "split") {
+      html += [0, 1].map((k) => `<label class="sm-part"><span>${k === 0 ? "1ª metade" : "2ª metade"}</span>
+        <select data-sx="pflavor" data-slot="${i}" data-k="${k}">${opts(list, st.ids[k], "Escolha o sabor")}</select></label>`).join("");
+    } else {
+      html += `<label class="sm-part"><span>Sabor</span>
+        <select data-sx="pflavor" data-slot="${i}" data-k="0">${opts(list, st.ids[0], "Escolha o sabor")}</select></label>`;
+    }
+    if (isPizza && bordas.length) {
+      html += `<div class="sm-lbl">Borda desta pizza</div><div class="sm-opts">
+        <button type="button" class="sm-op${st.bordaId == null ? " is-on" : ""}" data-sx="pborda" data-slot="${i}" data-v="">Sem borda</button>${bordas.map((b) =>
+        `<button type="button" class="sm-op${String(st.bordaId) === String(b.id) ? " is-on" : ""}" data-sx="pborda" data-slot="${i}" data-v="${escapeHTML(b.id)}">${escapeHTML(b.name)} <small>+${formatPrice(b.price)}</small></button>`).join("")}</div>`;
+    }
+    if (missing) html += `<p class="sm-err">Escolha o sabor desta pizza.</p>`;
+    html += `</div>`;
+  });
+
+  html += `<div class="sm-foot">
+    <div class="sm-step"><button type="button" data-sx="qty" data-d="-1" aria-label="Menos">−</button><span>${s.qty}</span><button type="button" class="is-plus" data-sx="qty" data-d="1" aria-label="Mais">+</button></div>
+    <button type="button" class="save-btn sm-confirm" data-sx="confirm">Adicionar · ${formatPrice(smPromoPrice() * s.qty)}</button>
+  </div>`;
+  box.innerHTML = html;
+  box.scrollTop = top;
+}
+
+function smConfirmPromo() {
+  const s = smSheet;
+  if (!smPromoComplete()) {
+    s.tried = true;
+    smDrawPromo();
+    const first = smEl("sm-sheet").querySelector(".sm-slot.is-missing");
+    if (first) first.scrollIntoView({ block: "center", behavior: "smooth" });
+    return;
+  }
+  const choiceKey = s.slots.map((st, i) => {
+    const sel = smSlotSel(i);
+    return sel.ids.join("-") + (st.bordaId != null ? `b${st.bordaId}` : "");
+  }).join("_");
+  const name = smPromoName();
+  cartAdd({
+    key: `promo-${s.promo.id}-${choiceKey}`,
+    type: "promotion",
+    id: s.promo.id,
+    name,
+    qty: s.qty,
+    unit_price: smPromoPrice(),
+    sel: { slots: s.slots.map((st, i) => ({ ids: smSlotSel(i).ids.map(Number), borda_id: st.bordaId == null ? null : st.bordaId })) },
+    pizza_count: (s.promo.slots || []).filter((sl) => sl.category === "pizza").length,
+  });
+  smCloseSheet();
+  renderCart();
+  showToast(`Adicionado: ${s.promo.name}`);
+}
+
 function smSheetClick(event) {
   const el = event.target.closest("[data-sx]");
   if (!el || !smSheet) return;
   const s = smSheet;
   const act = el.dataset.sx;
   if (act === "close") { smCloseSheet(); return; }
-  if (act === "confirm") { smConfirm(); return; }
+  if (act === "confirm") { if (s.kind === "promo") smConfirmPromo(); else smConfirm(); return; }
+  if (act === "pmode") { const st = s.slots[Number(el.dataset.slot)]; st.mode = st.mode === "split" ? "one" : "split"; smDrawSheet(); return; }
+  if (act === "pborda") { s.slots[Number(el.dataset.slot)].bordaId = el.dataset.v === "" ? null : el.dataset.v; smDrawSheet(); return; }
   if (act === "size") { s.sizeId = el.dataset.v; s.ids = []; }
   else if (act === "mode") { s.mode = s.mode === "split" ? "one" : "split"; }
   else if (act === "count") { s.count = Number(el.dataset.v); }
@@ -323,6 +487,8 @@ function smBind() {
   smEl("sm-list").addEventListener("click", (e) => {
     const retry = e.target.closest("[data-retry]");
     if (retry) { smLoad(); return; }
+    const promo = e.target.closest("[data-promo]");
+    if (promo) { smOpenPromo(promo.dataset.promo); return; }
     const open = e.target.closest("[data-open]");
     if (open) { smOpenSheet(open.dataset.open); return; }
     const add = e.target.closest("[data-add]");
@@ -336,6 +502,12 @@ function smBind() {
   });
   smEl("sm-sheet").addEventListener("click", smSheetClick);
   smEl("sm-sheet").addEventListener("change", (e) => {
+    const ps = e.target.closest('select[data-sx="pflavor"]');
+    if (ps && smSheet && smSheet.kind === "promo") {
+      smSheet.slots[Number(ps.dataset.slot)].ids[Number(ps.dataset.k)] = ps.value === "" ? null : Number(ps.value);
+      smDrawSheet();
+      return;
+    }
     const sel = e.target.closest('select[data-sx="flavor"]');
     if (!sel || !smSheet) return;
     smSheet.ids[Number(sel.dataset.i)] = Number(sel.value);

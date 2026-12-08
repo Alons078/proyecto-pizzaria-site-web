@@ -151,3 +151,12 @@ body.sm-lock { overflow: hidden; }
 .sm-confirm { flex: 1; padding: 15px 12px; }
 
 @media (prefers-reduced-motion: reduce) { .sm-sw i::after { transition: none; } }
+
+.sm-item.is-promo { border-color: var(--ember); }
+.sm-slot { border: 1px solid var(--line-strong); border-radius: 14px; padding: 12px; margin-top: 12px; background: var(--paper); }
+.sm-slot .sm-sw, .sm-slot .sm-part select, .sm-slot .sm-op { background: var(--paper-warm); }
+.sm-slot.is-missing { border-color: var(--tomato); }
+.sm-slot-title { font: italic 600 16px var(--font-display); margin-bottom: 8px; }
+.sm-err { color: var(--tomato); font-size: 13px; margin: 8px 0 0; }
+.sm-slot .sm-op.is-on { background: var(--ember); border-color: var(--ember); color: #1a0f08; }
+.sm-slot .sm-sw.is-on i { background: var(--ember); }

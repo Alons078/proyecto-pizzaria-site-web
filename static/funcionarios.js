@@ -89,7 +89,7 @@ function renderCart() {
   const cart = cartLoad();
   const box = document.getElementById("staff-cart");
   if (!cart.length) {
-    box.innerHTML = `<div class="empty-items">Nenhum item ainda. Toque em "Adicionar do cardápio".</div>`;
+    box.innerHTML = `<div class="empty-items">Nenhum item ainda. Busque no cardápio acima.</div>`;
   } else {
     box.innerHTML = cart.map((line) => `
       <div class="staff-cart-line">
@@ -272,7 +272,7 @@ document.querySelectorAll(".staff-seg-btn").forEach((b) => b.addEventListener("c
 ["staff-table", "staff-name", "staff-payment", "staff-notes"].forEach((id) => {
   document.getElementById(id).addEventListener("input", saveForm);
 });
-document.getElementById("staff-add-btn").addEventListener("click", saveForm);
+document.getElementById("staff-add-btn")?.addEventListener("click", saveForm);
 document.getElementById("staff-refresh-btn").addEventListener("click", loadOrders);
 // Sem polling (plano pequeno do Render): atualiza ao voltar para a aba.
 document.addEventListener("visibilitychange", () => {
