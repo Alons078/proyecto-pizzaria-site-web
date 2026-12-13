@@ -20,13 +20,27 @@
 
   <section class="panel" id="staff-login">
     <h2>Entrar</h2>
-    <p class="login-sub">Digite o código da noite (6 números). O gerente vê o código no painel admin.</p>
     <p class="login-error" id="staff-login-error" style="display:none;"></p>
-    <div class="field">
-      <label for="staff-code-input">Código da noite</label>
-      <input type="text" id="staff-code-input" class="staff-code-input" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="000000">
+    <div id="staff-ask">
+      <p class="login-sub">Digite seu nome e peça acesso. O gerente recebe o aviso e aceita ou recusa.</p>
+      <div class="field">
+        <label for="staff-name-input">Seu nome</label>
+        <input type="text" id="staff-name-input" maxlength="40" autocomplete="off" placeholder="Ex.: Maria">
+      </div>
+      <button type="button" class="save-btn" id="staff-ask-btn">Pedir acesso</button>
+      <button type="button" class="adm-link" id="staff-claiton-toggle">Entrar como Claiton</button>
+      <div id="staff-claiton-box" style="display:none;">
+        <div class="field">
+          <label for="staff-claiton-pw">Senha do Claiton</label>
+          <input type="password" id="staff-claiton-pw" autocomplete="current-password">
+        </div>
+        <button type="button" class="save-btn" id="staff-claiton-btn">Entrar</button>
+      </div>
     </div>
-    <button type="button" class="save-btn" id="staff-login-btn">Entrar</button>
+    <div id="staff-wait" style="display:none;">
+      <p class="login-sub">Pedido enviado, <strong id="staff-wait-name"></strong>. Aguardando o gerente aceitar…</p>
+      <button type="button" class="add-item-btn" id="staff-wait-cancel">Cancelar</button>
+    </div>
   </section>
 
   <div id="staff-panel" style="display:none;">
@@ -102,7 +116,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="/static/cart.js?v=20261205f"></script>
-<script src="/static/funcionarios.js?v=20261207b"></script>
+<script src="/static/funcionarios.js?v=20261212a"></script>
 <script src="/static/funcionarios_menu.js?v=20261207b"></script>
 </body>
 </html>

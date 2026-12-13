@@ -372,39 +372,56 @@ def require_courier(view):
     return wrapped
 
 
-def _staff_night():
-    """(store_session_id, código) da noite aberta, ou None com a loja fechada.
-    Gera o código na primeira vez que alguém precisa dele naquela noite."""
+def _staff_open_sid():
+    """Id da noite aberta, ou None com a loja fechada."""
     sync_store_session_now()
     sess = db.get_current_store_session()
     if not sess or sess["closed_at"]:
         return None
-    code = db.get_or_create_staff_code(sess["id"], f"{secrets.randbelow(1_000_000):06d}")
-    return sess["id"], code
+    return sess["id"]
 
 
-def _staff_fingerprint(sid, code):
-    return hashlib.sha256(f"{sid}:{code}".encode("utf-8")).hexdigest()[:16]
+def _claiton_fingerprint(sid, stored_hash):
+    return hashlib.sha256(f"{sid}:claiton:{stored_hash}".encode("utf-8")).hexdigest()[:16]
+
+
+def _staff_request_state():
+    """Estado do pedido de acesso desta sessão: (linha, sid da noite aberta).
+    Linha None se não há pedido válido (outro token, outra noite, loja fechada)."""
+    sid = _staff_open_sid()
+    req_id, token = session.get("staff_req"), session.get("staff_req_t")
+    if not sid or not req_id or not token:
+        return None, sid
+    row = db.get_staff_request(req_id)
+    if not row or row["sid"] != sid or not hmac.compare_digest(str(row["token"]), str(token)):
+        session.pop("staff_req", None)
+        session.pop("staff_req_t", None)
+        return None, sid
+    return row, sid
 
 
 def _staff_session_valid():
-    """Vale só na noite em que a pessoa entrou e com o código atual: a loja
-    fechar ou o admin gerar um código novo desconecta todo mundo."""
+    """(noite, identificador) se a sessão pode usar /funcionarios, senão None.
+    Vale só na noite aberta: a loja fechar desconecta todo mundo. Claiton: senha
+    fixa (trocar a senha o desconecta). Os demais: pedido aceito pelo admin."""
     fp = session.get("staff_fp")
-    if not fp:
-        return None
-    night = _staff_night()
-    if not night or not hmac.compare_digest(fp, _staff_fingerprint(*night)):
+    if fp:
+        sid = _staff_open_sid()
+        stored = db.get_meta(db.CLAITON_KEY)
+        if sid and stored and hmac.compare_digest(fp, _claiton_fingerprint(sid, stored)):
+            return sid, "claiton"
         session.pop("staff_fp", None)
-        return None
-    return night
+    row, sid = _staff_request_state()
+    if row and row["status"] == "approved":
+        return sid, f"req{row['id']}"
+    return None
 
 
 def require_staff(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if not _staff_session_valid():
-            return jsonify({"ok": False, "error": "Código da noite expirado. Peça o código novo ao gerente."}), 401
+            return jsonify({"ok": False, "error": "Acesso encerrado. Peça acesso de novo ao gerente."}), 401
         return view(*args, **kwargs)
     return wrapped
 
@@ -2380,41 +2397,78 @@ def employee_logout():
     return jsonify({"ok": True})
 
 
-# ---------- funcionários: pedidos de mesa/retirada com o código da noite ----------
+# ---------- funcionários: pedidos de mesa/retirada (acesso aprovado pelo admin) ----------
 
 STAFF_MESA_TYPE = "Mesa"
 STAFF_RETIRADA_TYPE = "Retirada no local"
 STAFF_PAYMENTS = ("Pagar no final", "Dinheiro", "Pix", "Cartão")
 
 
-@app.route("/api/funcionarios/login", methods=["POST"])
-@rate_limit("staff_login", max_hits=8, window_seconds=300)
-def staff_login():
+STAFF_NAME_MAX = 40
+
+
+@app.route("/api/funcionarios/solicitar", methods=["POST"])
+@rate_limit("staff_request", max_hits=6, window_seconds=300)
+def staff_request_access():
+    """O funcionário digita o nome e espera o admin aceitar ou recusar."""
     body = request.get_json(silent=True) or {}
-    code = "".join(ch for ch in str(body.get("code") or "") if ch.isdigit())[:6]
-    if len(code) != 6:
-        return jsonify({"ok": False, "error": "Digite o código de 6 números."}), 400
+    name = " ".join(str(body.get("name") or "").split())[:STAFF_NAME_MAX]
+    if len(name) < 2:
+        return jsonify({"ok": False, "error": "Digite seu nome."}), 400
+    sid = _staff_open_sid()
+    if not sid:
+        return jsonify({"ok": False, "error": "A loja está fechada. Só dá para pedir acesso com a loja aberta."}), 403
+    row, _ = _staff_request_state()
+    if row and row["status"] == "pending":
+        return jsonify({"ok": True, "status": "pending", "name": row["name"]})
+    token = secrets.token_urlsafe(16)
+    req_id = db.create_staff_request(sid, name, token)
+    if req_id is None:
+        return jsonify({"ok": False, "error": "Há pedidos demais esperando. Fale com o gerente."}), 429
+    session["staff_req"], session["staff_req_t"] = req_id, token
+    session.pop("staff_fp", None)
+    return jsonify({"ok": True, "status": "pending", "name": name})
+
+
+@app.route("/api/funcionarios/login-claiton", methods=["POST"])
+@rate_limit("staff_login", max_hits=8, window_seconds=300)
+def staff_login_claiton():
+    body = request.get_json(silent=True) or {}
+    password = str(body.get("password") or "")
+    if not password:
+        return jsonify({"ok": False, "error": "Digite a senha."}), 400
     if _login_globally_blocked("staff"):
         return jsonify({"ok": False, "error": LOGIN_BLOCKED_MESSAGE}), 429
-    night = _staff_night()
-    if not night:
-        return jsonify({"ok": False, "error": "A loja está fechada. O código da noite aparece quando a loja abre."}), 403
-    if not hmac.compare_digest(code, night[1]):
+    sid = _staff_open_sid()
+    if not sid:
+        return jsonify({"ok": False, "error": "A loja está fechada."}), 403
+    stored = db.get_meta(db.CLAITON_KEY)
+    if not stored:
+        return jsonify({"ok": False, "error": "A senha do Claiton ainda não foi definida no admin."}), 403
+    if not check_shift_password(stored, password):
         _record_login_failure("staff")
-        return jsonify({"ok": False, "error": "Código incorreto."}), 401
-    session["staff_fp"] = _staff_fingerprint(*night)
+        return jsonify({"ok": False, "error": "Senha incorreta."}), 401
+    session["staff_fp"] = _claiton_fingerprint(sid, stored)
     return jsonify({"ok": True})
 
 
 @app.route("/api/funcionarios/logout", methods=["POST"])
 def staff_logout():
     session.pop("staff_fp", None)
+    session.pop("staff_req", None)
+    session.pop("staff_req_t", None)
     return jsonify({"ok": True})
 
 
 @app.route("/api/funcionarios/sessao", methods=["GET"])
 def staff_session_status():
-    return jsonify({"ok": bool(_staff_session_valid())})
+    """status: approved | pending | rejected | None (sem pedido)."""
+    if _staff_session_valid():
+        return jsonify({"ok": True, "status": "approved"})
+    row, _ = _staff_request_state()
+    status = row["status"] if row else None
+    return jsonify({"ok": False, "status": status if status in ("pending", "rejected") else None,
+                    "name": row["name"] if row else ""})
 
 
 def _staff_order_view(o):
@@ -2485,24 +2539,42 @@ def staff_mark_delivered(order_id):
     return jsonify({"ok": True})
 
 
-@app.route("/api/admin/codigo-noite", methods=["GET"])
+@app.route("/api/admin/funcionarios/pedidos-acesso", methods=["GET"])
 @require_admin
-def admin_staff_code():
-    night = _staff_night()
-    return jsonify({"ok": True, "open": bool(night), "code": night[1] if night else None})
+def admin_staff_requests():
+    sid = _staff_open_sid()
+    reqs = db.list_staff_requests(sid) if sid else []
+    return jsonify({
+        "ok": True,
+        "open": bool(sid),
+        "requests": [{"id": r["id"], "name": r["name"], "status": r["status"], "created_at": r["created_at"]} for r in reqs],
+        "has_claiton_password": bool(db.get_meta(db.CLAITON_KEY)),
+    })
 
 
-@app.route("/api/admin/codigo-noite/novo", methods=["POST"])
+@app.route("/api/admin/funcionarios/pedidos-acesso/<int:req_id>", methods=["POST"])
 @require_admin
-def admin_staff_code_new():
-    night = _staff_night()
-    if not night:
-        return jsonify({"ok": False, "error": "A loja está fechada. O código é criado quando a loja abre."}), 409
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    while code == night[1]:
-        code = f"{secrets.randbelow(1_000_000):06d}"
-    db.set_staff_code(night[0], code)
-    return jsonify({"ok": True, "open": True, "code": code})
+def admin_staff_request_decide(req_id):
+    """action: aceitar | recusar (recusar também remove quem já tinha sido aceito)."""
+    action = (request.get_json(silent=True) or {}).get("action")
+    status = {"aceitar": "approved", "recusar": "rejected"}.get(action)
+    sid = _staff_open_sid()
+    if not status or not sid or not db.set_staff_request_status(req_id, sid, status):
+        return jsonify({"ok": False, "error": "Pedido não encontrado (a loja pode ter fechado)."}), 404
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/funcionarios/claiton-senha", methods=["POST"])
+@require_admin
+def admin_set_claiton_password():
+    """Define ou troca a senha fixa do Claiton (guardada só como hash)."""
+    password = str((request.get_json(silent=True) or {}).get("password") or "").strip()
+    if len(password) < STAFF_PASSWORD_MIN:
+        return jsonify({"ok": False, "error": f"A senha precisa ter pelo menos {STAFF_PASSWORD_MIN} caracteres."}), 400
+    if len(password) > 64:
+        return jsonify({"ok": False, "error": "Senha muito longa (máximo 64 caracteres)."}), 400
+    db.set_meta(db.CLAITON_KEY, hash_shift_password(password))
+    return jsonify({"ok": True, "has_claiton_password": True})
 
 
 # ---------- upload de imagens (somente admin) ----------

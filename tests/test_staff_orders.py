@@ -1,4 +1,4 @@
-"""Funcionários: código da noite e pedidos de mesa/retirada (/funcionarios)."""
+"""Funcionários: acesso por nome e pedidos de mesa/retirada (/funcionarios)."""
 from tests.base import AppTestCase
 
 
@@ -9,15 +9,17 @@ class StaffOrdersTest(AppTestCase):
         self.app._session_sync_state["last"] = None
         self.data, self.pizza, self.drink = self.pizza_and_drink()
 
-    def code(self):
-        r = self.admin_c.get("/api/admin/codigo-noite").get_json()
-        self.assertTrue(r["open"])
-        return r["code"]
-
-    def staff(self):
+    def staff(self, name="Maria"):
         c = self.client()
-        r = c.post("/api/funcionarios/login", json={"code": self.code()})
+        r = c.post("/api/funcionarios/solicitar", json={"name": name})
         self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(c.get("/api/funcionarios/sessao").get_json()["status"], "pending")
+        self.assertEqual(c.get("/api/funcionarios/pedidos").status_code, 401)
+        reqs = self.admin_c.get("/api/admin/funcionarios/pedidos-acesso").get_json()["requests"]
+        req = next(x for x in reqs if x["name"] == name and x["status"] == "pending")
+        r = self.admin_c.post(f"/api/admin/funcionarios/pedidos-acesso/{req['id']}", json={"action": "aceitar"})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(c.get("/api/funcionarios/sessao").get_json()["ok"])
         return c
 
     def line(self):
@@ -27,21 +29,41 @@ class StaffOrdersTest(AppTestCase):
         line["name"] = priced["name"]
         return line
 
-    def test_code_is_stable_and_6_digits(self):
-        a, b = self.code(), self.code()
-        self.assertEqual(a, b)
-        self.assertRegex(a, r"^\d{6}$")
+    def test_name_required(self):
+        r = self.client().post("/api/funcionarios/solicitar", json={"name": " "})
+        self.assertEqual(r.status_code, 400)
 
-    def test_wrong_code_rejected(self):
-        wrong = "000000" if self.code() != "000000" else "111111"
-        r = self.client().post("/api/funcionarios/login", json={"code": wrong})
-        self.assertEqual(r.status_code, 401)
+    def test_rejected_cannot_enter(self):
+        c = self.client()
+        c.post("/api/funcionarios/solicitar", json={"name": "Joana"})
+        req = next(x for x in self.admin_c.get("/api/admin/funcionarios/pedidos-acesso").get_json()["requests"] if x["name"] == "Joana")
+        r = self.admin_c.post(f"/api/admin/funcionarios/pedidos-acesso/{req['id']}", json={"action": "recusar"})
+        self.assertEqual(c.get("/api/funcionarios/sessao").get_json()["status"], "rejected")
+        self.assertEqual(c.get("/api/funcionarios/pedidos").status_code, 401)
+
+    def test_requests_need_admin(self):
+        self.assertEqual(self.client().get("/api/admin/funcionarios/pedidos-acesso").status_code, 401)
+        self.assertEqual(self.client().post("/api/admin/funcionarios/pedidos-acesso/1", json={"action": "aceitar"}).status_code, 401)
+
+    def test_claiton_fixed_password(self):
+        c = self.client()
+        self.assertEqual(c.post("/api/funcionarios/login-claiton", json={"password": "senhaforte1"}).status_code, 403)
+        self.assertEqual(self.admin_c.post("/api/admin/funcionarios/claiton-senha", json={"password": "curta"}).status_code, 400)
+        self.assertEqual(self.admin_c.post("/api/admin/funcionarios/claiton-senha", json={"password": "senhaforte1"}).status_code, 200)
+        stored = self.db.get_meta(self.db.CLAITON_KEY)
+        self.assertNotIn("senhaforte1", stored)
+        self.assertEqual(c.post("/api/funcionarios/login-claiton", json={"password": "errada123"}).status_code, 401)
+        self.assertEqual(c.post("/api/funcionarios/login-claiton", json={"password": "senhaforte1"}).status_code, 200)
+        self.assertEqual(c.get("/api/funcionarios/pedidos").status_code, 200)
+        # trocar a senha desconecta
+        self.admin_c.post("/api/admin/funcionarios/claiton-senha", json={"password": "outrasenha9"})
+        self.assertEqual(c.get("/api/funcionarios/pedidos").status_code, 401)
 
     def test_shift_password_does_not_open_staff(self):
         c = self.employee()
         self.assertEqual(c.get("/api/funcionarios/pedidos").status_code, 401)
 
-    def test_staff_code_does_not_open_kitchen(self):
+    def test_staff_access_does_not_open_kitchen(self):
         c = self.staff()
         self.assertEqual(c.get("/api/cozinha/pedidos").status_code, 401)
 
@@ -82,32 +104,18 @@ class StaffOrdersTest(AppTestCase):
         self.assertEqual(o["delivery_type"], "Retirada no local")
         self.assertEqual(o["address"], "")
 
-    def test_new_code_logs_everyone_out(self):
-        c = self.staff()
-        old = self.code()
-        r = self.admin_c.post("/api/admin/codigo-noite/novo").get_json()
-        self.assertNotEqual(r["code"], old)
+    def test_remove_access_logs_out(self):
+        c = self.staff("Removivel")
+        req = next(x for x in self.admin_c.get("/api/admin/funcionarios/pedidos-acesso").get_json()["requests"] if x["name"] == "Removivel")
+        self.admin_c.post(f"/api/admin/funcionarios/pedidos-acesso/{req['id']}", json={"action": "recusar"})
         self.assertEqual(c.get("/api/funcionarios/pedidos").status_code, 401)
 
-    def test_store_closed_ends_code(self):
+    def test_store_closed_ends_access(self):
         c = self.staff()
         data = self.menu(self.admin_c)
         data["store"]["force_status"] = False
         self.assertEqual(self.save_menu(data, self.admin_c).status_code, 200)
         self.app._session_sync_state["last"] = None
         self.assertEqual(c.get("/api/funcionarios/pedidos").status_code, 401)
-        self.assertFalse(self.admin_c.get("/api/admin/codigo-noite").get_json()["open"])
-
-    def test_next_night_gets_new_code(self):
-        old = self.code()
-        for status in (False, True):
-            data = self.menu(self.admin_c)
-            data["store"]["force_status"] = status
-            self.assertEqual(self.save_menu(data, self.admin_c).status_code, 200)
-            self.app._session_sync_state["last"] = None
-            self.app._staff_night()
-        # Mesmo que por azar saia o mesmo número, a noite (sid) mudou.
-        stored = self.db.get_staff_code()
-        self.assertEqual(stored["sid"], self.db.get_current_store_session()["id"])
-        self.assertRegex(self.code(), r"^\d{6}$")
-        self.assertIsNotNone(old)
+        self.assertFalse(self.admin_c.get("/api/admin/funcionarios/pedidos-acesso").get_json()["open"])
+        self.assertEqual(self.client().post("/api/funcionarios/solicitar", json={"name": "Ana"}).status_code, 403)

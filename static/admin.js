@@ -2152,54 +2152,91 @@ document.getElementById("courier-password-save-btn").addEventListener("click", a
   }
 });
 
-/* ---------- código da noite dos funcionários ---------- */
+/* ---------- acesso dos funcionários (pedidos por nome) ---------- */
 
-function renderStaffCode(data) {
-  const codeEl = document.getElementById("staff-code");
-  const status = document.getElementById("staff-code-status");
-  const wa = document.getElementById("staff-code-wa");
-  const has = Boolean(data && data.open && data.code);
-  codeEl.textContent = has ? data.code : "······";
-  ["staff-code-copy", "staff-code-new"].forEach((id) => { document.getElementById(id).disabled = !has; });
-  wa.style.display = has ? "" : "none";
-  if (has) {
-    const link = `${location.origin}/funcionarios`;
-    wa.href = `https://wa.me/?text=${encodeURIComponent(`Código da noite Rey Pizzaria: ${data.code}\nEntrar: ${link}`)}`;
-    status.textContent = "Válido até a loja fechar. \"Gerar outro código\" desconecta na hora quem estiver dentro.";
-  } else {
-    status.textContent = "Loja fechada: o código da noite aparece quando a loja abrir.";
+let staffSeenIds = null;   // null = primeira carga (não avisa dos que já estavam)
+
+function renderStaffAccess(data) {
+  const box = document.getElementById("staff-access-list");
+  const badge = document.getElementById("staff-access-badge");
+  if (!box) return;
+  const claiton = document.getElementById("claiton-password-status");
+  if (claiton) {
+    claiton.textContent = data.has_claiton_password
+      ? "Senha definida. Por segurança ela não é exibida: para trocar, digite uma nova e salve."
+      : "Nenhuma senha definida — o Claiton não consegue entrar até você criar uma.";
+  }
+  if (!data.open) {
+    box.innerHTML = `<p class="field-hint">Loja fechada: os pedidos de acesso aparecem quando a loja abrir.</p>`;
+    badge.hidden = true;
+    return;
+  }
+  const pending = data.requests.filter((r) => r.status === "pending");
+  const approved = data.requests.filter((r) => r.status === "approved");
+  badge.hidden = !pending.length;
+  badge.textContent = String(pending.length);
+  const row = (r, buttons) => `<div class="staff-req-row" data-id="${r.id}"><strong>${escapeHTML(r.name)}</strong><span>${buttons}</span></div>`;
+  box.innerHTML =
+    (pending.length
+      ? pending.map((r) => row(r, `<button type="button" class="add-item-btn adm-primary" data-act="aceitar">Aceitar</button> <button type="button" class="add-item-btn" data-act="recusar">Recusar</button>`)).join("")
+      : `<p class="field-hint">Nenhum pedido esperando.</p>`)
+    + (approved.length
+      ? `<h3 class="store-sessions-title">Com acesso agora</h3>` + approved.map((r) => row(r, `<button type="button" class="add-item-btn" data-act="recusar">Remover</button>`)).join("")
+      : "");
+  box.querySelectorAll("[data-act]").forEach((btn) => btn.addEventListener("click", () => decideStaffRequest(Number(btn.closest(".staff-req-row").dataset.id), btn.dataset.act)));
+
+  // Aviso quando chega pedido novo (depois da primeira carga).
+  const ids = new Set(pending.map((r) => r.id));
+  if (staffSeenIds) {
+    const fresh = pending.filter((r) => !staffSeenIds.has(r.id));
+    if (fresh.length) showToast(`${fresh.map((r) => r.name).join(", ")} quer acessar Funcionários`);
+  }
+  staffSeenIds = ids;
+}
+
+async function loadStaffAccess() {
+  if (!document.getElementById("staff-access-list")) return;
+  try {
+    const res = await fetch("/api/admin/funcionarios/pedidos-acesso", { cache: "no-store" });
+    if (res.status === 401) return;
+    renderStaffAccess(await res.json());
+  } catch (_) {
+    /* sem conexão: tenta de novo no próximo ciclo */
   }
 }
 
-async function loadStaffCode() {
-  if (!document.getElementById("staff-code")) return;
+async function decideStaffRequest(id, action) {
   try {
-    const res = await fetch("/api/admin/codigo-noite", { cache: "no-store" });
-    renderStaffCode(await res.json());
-  } catch (_) {
-    document.getElementById("staff-code-status").textContent = "Não foi possível carregar o código.";
-  }
-}
-
-document.getElementById("staff-code-copy")?.addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(document.getElementById("staff-code").textContent);
-    showToast("Código copiado");
-  } catch (_) {
-    showToast("Não deu para copiar. Anote o código.");
-  }
-});
-
-document.getElementById("staff-code-new")?.addEventListener("click", async () => {
-  if (!window.confirm("Gerar outro código agora?\n\nTodos os funcionários conectados saem e precisam do código novo.")) return;
-  try {
-    const res = await fetch("/api/admin/codigo-noite/novo", { method: "POST" });
+    const res = await fetch(`/api/admin/funcionarios/pedidos-acesso/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.error || "Não foi possível gerar o código.");
-    renderStaffCode(data);
-    showToast("Código novo gerado");
+    if (!res.ok || !data.ok) throw new Error(data.error || "Não foi possível salvar.");
   } catch (error) {
-    showToast(error.message || "Erro ao gerar o código");
+    showToast(error.message || "Erro");
+  }
+  loadStaffAccess();
+}
+
+document.getElementById("claiton-password-save-btn")?.addEventListener("click", async () => {
+  const input = document.getElementById("claiton-password");
+  const password = input.value.trim();
+  if (password.length < 8) { showToast("A senha precisa ter pelo menos 8 caracteres"); return; }
+  try {
+    const res = await fetch("/api/admin/funcionarios/claiton-senha", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || "Não foi possível salvar a senha.");
+    input.value = "";
+    showToast("Senha do Claiton salva");
+    loadStaffAccess();
+  } catch (error) {
+    showToast(error.message || "Erro ao salvar a senha");
   }
 });
 
@@ -2401,13 +2438,14 @@ initItemToolbars();
 loadData();
 loadBackups();
 loadCourierStatus();
-loadStaffCode();
+loadStaffAccess();
 showDevNotices();
 loadSales();
 loadPedidosHistorico();
 loadCourierShifts();
 // Só a tabela de vendas se atualiza sozinha; o formulário do cardápio NÃO
 // (senão apagaria o que você está digitando).
+LiveRefresh.every(loadStaffAccess, 8000);
 LiveRefresh.every(loadSales, 30000);
 LiveRefresh.every(loadPedidosHistorico, 30000);
 LiveRefresh.every(loadCourierShifts, 30000);

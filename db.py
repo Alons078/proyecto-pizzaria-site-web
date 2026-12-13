@@ -208,6 +208,17 @@ CREATE TABLE IF NOT EXISTS staff_orders (
 );
 CREATE INDEX IF NOT EXISTS idx_staff_orders_session ON staff_orders(store_session_id);
 
+-- Pedidos de acesso a /funcionarios: a pessoa digita o nome e o admin aceita
+-- ou recusa. Valem só para a noite (store_sessions) em que foram feitos.
+CREATE TABLE IF NOT EXISTS staff_access_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_session_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    token TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL
+);
+
 -- Aparelhos do entregador que ativaram os avisos (push) para receber
 -- "pedido pronto" mesmo com o navegador fechado.
 CREATE TABLE IF NOT EXISTS push_subs (
@@ -1805,37 +1816,46 @@ def list_push_subs():
         conn.close()
 
 
-# ---------- código da noite dos funcionários (/funcionarios) ----------
-# Um código de 6 dígitos por NOITE (store_sessions). Muda sozinho quando a
-# loja abre de novo, então demitir alguém não exige trocar senha nenhuma.
+# ---------- acesso dos funcionários (/funcionarios) ----------
+# O funcionário digita o nome; o admin aceita ou recusa. O acesso vale só até
+# a loja fechar. Claiton entra com senha fixa (hash em meta, nunca no código).
 
-STAFF_CODE_KEY = "staff_night_code"
+CLAITON_KEY = "claiton_password_hash"
+STAFF_REQUEST_MAX_PENDING = 20
 
 
-def _read_staff_code(conn):
-    row = conn.execute("SELECT value FROM meta WHERE key = ?", (STAFF_CODE_KEY,)).fetchone()
-    if not row:
-        return None
+def set_meta(key, value):
+    conn = get_connection()
     try:
-        data = json.loads(row["value"])
-        return {"sid": int(data["sid"]), "code": str(data["code"])}
-    except (TypeError, ValueError, KeyError):
-        return None
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+        conn.commit()
+    finally:
+        conn.close()
 
 
-def get_or_create_staff_code(session_id, new_code):
-    """Código da noite `session_id`; se o guardado é de outra noite, grava new_code."""
+def _request_row(r):
+    return {"id": r["id"], "sid": r["store_session_id"], "name": r["name"], "token": r["token"],
+            "status": r["status"], "created_at": r["created_at"]}
+
+
+def create_staff_request(session_id, name, token):
+    """Cria um pedido de acesso pendente. Devolve o id, ou None se já há pedidos demais."""
     conn = get_connection()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        cur = _read_staff_code(conn)
-        if cur and cur["sid"] == int(session_id):
-            conn.commit()
-            return cur["code"]
-        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-                     (STAFF_CODE_KEY, json.dumps({"sid": int(session_id), "code": new_code})))
+        pending = conn.execute(
+            "SELECT COUNT(*) AS c FROM staff_access_requests WHERE store_session_id = ? AND status = 'pending'",
+            (session_id,),
+        ).fetchone()["c"]
+        if pending >= STAFF_REQUEST_MAX_PENDING:
+            conn.rollback()
+            return None
+        cur = conn.execute(
+            "INSERT INTO staff_access_requests (store_session_id, name, token, status, created_at) VALUES (?, ?, ?, 'pending', ?)",
+            (session_id, name, token, datetime_now_iso()),
+        )
         conn.commit()
-        return new_code
+        return cur.lastrowid
     except Exception:
         conn.rollback()
         raise
@@ -1843,21 +1863,38 @@ def get_or_create_staff_code(session_id, new_code):
         conn.close()
 
 
-def set_staff_code(session_id, code):
-    """Troca o código da noite na hora (quem estava dentro sai)."""
+def get_staff_request(request_id):
     conn = get_connection()
     try:
-        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-                     (STAFF_CODE_KEY, json.dumps({"sid": int(session_id), "code": code})))
-        conn.commit()
+        row = conn.execute("SELECT * FROM staff_access_requests WHERE id = ?", (request_id,)).fetchone()
+        return _request_row(row) if row else None
     finally:
         conn.close()
 
 
-def get_staff_code():
+def list_staff_requests(session_id):
+    """Pedidos pendentes e aceitos da noite (os recusados somem da lista)."""
     conn = get_connection()
     try:
-        return _read_staff_code(conn)
+        rows = conn.execute(
+            "SELECT * FROM staff_access_requests WHERE store_session_id = ? AND status IN ('pending', 'approved') ORDER BY id",
+            (session_id,),
+        ).fetchall()
+        return [_request_row(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def set_staff_request_status(request_id, session_id, status):
+    """Aceita/recusa um pedido da noite `session_id`. False se não existe."""
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE staff_access_requests SET status = ? WHERE id = ? AND store_session_id = ?",
+            (status, request_id, session_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
     finally:
         conn.close()
 

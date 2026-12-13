@@ -3953,7 +3953,9 @@ body.store-closed .adm-dot { background: var(--tomato); box-shadow: 0 0 0 4px rg
 .adm-seg button.active { background: var(--ember) !important; color: #1a0f08 !important; font-weight: 600; }
 .adm-link { background: none; border: 0; padding: 0; color: var(--ember-dark); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; align-self: flex-start; }
 .adm-primary { background: var(--ember) !important; border-color: var(--ember) !important; color: #1a0f08 !important; text-decoration: none; }
-#staff-code-block .staff-code { font-size: 40px; }
+.staff-req-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.staff-req-count { margin-left: 8px; font-family: var(--font-mono); font-size: 12px; background: var(--ember); color: #1a0f08; border-radius: 999px; padding: 2px 8px; vertical-align: middle; }
+.staff-req-row span { display: flex; gap: 6px; }
 .adm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .adm-tile { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
 .adm-tile span { font-size: 12px; color: var(--ink-soft); }

@@ -54,15 +54,9 @@
         <p class="field-hint">Muda na hora, sem precisar salvar. O horário fica em <button type="button" class="adm-link" data-goto="ajustes" data-open="acc-loja">Ajustes</button>.</p>
       </section>
 
-      <section class="panel adm-card" id="staff-code-block">
-        <h2 class="adm-card-title">Código da noite · funcionários</h2>
-        <span class="staff-code" id="staff-code">······</span>
-        <div class="staff-code-actions">
-          <button type="button" class="add-item-btn" id="staff-code-copy">Copiar</button>
-          <a class="add-item-btn adm-primary" id="staff-code-wa" target="_blank" rel="noopener">Enviar no WhatsApp</a>
-          <button type="button" class="add-item-btn" id="staff-code-new">Gerar outro</button>
-        </div>
-        <p class="field-hint" id="staff-code-status">Carregando...</p>
+      <section class="panel adm-card" id="staff-access-block">
+        <h2 class="adm-card-title">Acesso · funcionários <span class="staff-req-count" id="staff-access-badge" hidden></span></h2>
+        <div id="staff-access-list"><p class="field-hint">Carregando...</p></div>
       </section>
 
       <section class="panel adm-card adm-wide">
@@ -307,7 +301,15 @@
 
     <div class="access-page-block">
       <h3 class="access-page-name">🧑‍🍳 Funcionários <span class="access-page-path">/funcionarios</span></h3>
-      <p class="field-hint">Entram com o código da noite, que fica na aba <button type="button" class="adm-link" data-goto="hoje">Hoje</button>.</p>
+      <p class="field-hint">Cada pessoa digita o nome e você aceita ou recusa na aba <button type="button" class="adm-link" data-goto="hoje">Hoje</button>. O acesso vale até a loja fechar.</p>
+      <div class="field">
+        <label for="claiton-password">Senha fixa do Claiton</label>
+        <div class="print-token-row">
+          <input type="password" id="claiton-password" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+          <button type="button" id="claiton-password-save-btn">Salvar senha</button>
+        </div>
+        <p class="field-hint" id="claiton-password-status">Verificando...</p>
+      </div>
     </div>
     <div class="access-page-block">
       <h3 class="access-page-name">🔒 Administrador <span class="access-page-path">/admin</span></h3>
@@ -378,7 +380,7 @@
 
 <script src="/static/live.js"></script>
 <script src="/static/novidades.js?v=20261205a"></script>
-<script src="/static/admin.js?v=20261206i"></script>
+<script src="/static/admin.js?v=20261212a"></script>
 <script src="/static/admin-shell.js?v=20261206i"></script>
 </body>
 </html>

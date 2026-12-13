@@ -1,4 +1,4 @@
-/* /funcionarios: pedidos de mesa/retirada com o código da noite.
+/* /funcionarios: pedidos de mesa/retirada (acesso aceito pelo admin).
  * O pedido é montado no cardápio do cliente (modo funcionário, ver cart.js). */
 
 const STAFF_FORM_KEY = "rey_staff_form";
@@ -115,13 +115,27 @@ function renderCart() {
 
 /* ---------- sessão ---------- */
 
-function showLogin() {
+let waitTimer = null;
+
+function stopWaiting() {
+  if (waitTimer) { clearInterval(waitTimer); waitTimer = null; }
+}
+
+function showLogin(status, name) {
   setStaffFlag(false);
   document.getElementById("staff-login").style.display = "block";
   document.getElementById("staff-panel").style.display = "none";
+  const waiting = status === "pending";
+  document.getElementById("staff-ask").style.display = waiting ? "none" : "";
+  document.getElementById("staff-wait").style.display = waiting ? "" : "none";
+  document.getElementById("staff-wait-name").textContent = name || "";
+  if (status === "rejected") showLoginError("O gerente recusou o acesso.");
+  else if (waiting) showLoginError("");
+  if (waiting) startWaiting(); else stopWaiting();
 }
 
 function showPanel() {
+  stopWaiting();
   setStaffFlag(true);
   document.getElementById("staff-login").style.display = "none";
   document.getElementById("staff-panel").style.display = "block";
@@ -131,29 +145,73 @@ function showPanel() {
   if (window.staffMenuInit) window.staffMenuInit();
 }
 
+/* Só consulta enquanto espera a resposta do gerente (a cada 4 s). */
+function startWaiting() {
+  if (waitTimer) return;
+  waitTimer = setInterval(() => { if (!document.hidden) checkSession(); }, 4000);
+}
+
 async function checkSession() {
   try {
     const res = await fetch("/api/funcionarios/sessao", { cache: "no-store" });
     const data = await res.json();
-    if (data.ok) showPanel(); else showLogin();
+    if (data.ok) showPanel();
+    else if (data.status === "pending") showLogin("pending", data.name);
+    else showLogin(data.status, data.name);
   } catch (error) {
     console.error(error);
     showLogin();
   }
 }
 
-document.getElementById("staff-login-btn").addEventListener("click", async () => {
-  const input = document.getElementById("staff-code-input");
-  const code = input.value.replace(/\D/g, "");
-  if (code.length !== 6) { showLoginError("Digite o código de 6 números."); return; }
+document.getElementById("staff-ask-btn").addEventListener("click", async () => {
+  const input = document.getElementById("staff-name-input");
+  const name = input.value.trim();
+  if (name.length < 2) { showLoginError("Digite seu nome."); return; }
   try {
-    const res = await fetch("/api/funcionarios/login", {
+    const res = await fetch("/api/funcionarios/solicitar", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ name }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) { showLoginError(data.error || "Código incorreto."); return; }
+    if (!res.ok || !data.ok) { showLoginError(data.error || "Não foi possível pedir acesso."); return; }
+    showLoginError("");
+    input.value = "";
+    showLogin("pending", data.name);
+  } catch (error) {
+    console.error(error);
+    showLoginError("Não foi possível enviar o pedido. Tente novamente.");
+  }
+});
+
+document.getElementById("staff-name-input").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") document.getElementById("staff-ask-btn").click();
+});
+
+document.getElementById("staff-wait-cancel").addEventListener("click", async () => {
+  await fetch("/api/funcionarios/logout", { method: "POST" }).catch(() => {});
+  showLoginError("");
+  showLogin();
+});
+
+document.getElementById("staff-claiton-toggle").addEventListener("click", () => {
+  const box = document.getElementById("staff-claiton-box");
+  box.style.display = box.style.display === "none" ? "" : "none";
+  if (box.style.display === "") document.getElementById("staff-claiton-pw").focus();
+});
+
+async function loginClaiton() {
+  const input = document.getElementById("staff-claiton-pw");
+  if (!input.value) { showLoginError("Digite a senha."); return; }
+  try {
+    const res = await fetch("/api/funcionarios/login-claiton", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: input.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) { showLoginError(data.error || "Senha incorreta."); return; }
     showLoginError("");
     input.value = "";
     showPanel();
@@ -161,10 +219,11 @@ document.getElementById("staff-login-btn").addEventListener("click", async () =>
     console.error(error);
     showLoginError("Não foi possível entrar. Tente novamente.");
   }
-});
+}
 
-document.getElementById("staff-code-input").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") document.getElementById("staff-login-btn").click();
+document.getElementById("staff-claiton-btn").addEventListener("click", loginClaiton);
+document.getElementById("staff-claiton-pw").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") loginClaiton();
 });
 
 document.getElementById("staff-logout-btn").addEventListener("click", async () => {
