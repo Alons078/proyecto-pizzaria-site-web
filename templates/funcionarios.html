@@ -7,8 +7,8 @@
 <title>Funcionários · Rey Pizzaria</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261205f">
-<link rel="stylesheet" href="/static/funcionarios.css?v=20261207b">
+<link rel="stylesheet" href="/static/style.css?v=20261215a">
+<link rel="stylesheet" href="/static/funcionarios.css?v=20261215a">
 </head>
 <body>
 
@@ -53,6 +53,7 @@
       <div class="staff-seg" role="tablist">
         <button type="button" class="staff-seg-btn is-active" data-mode="mesa">🍽️ Mesa</button>
         <button type="button" class="staff-seg-btn" data-mode="retirada">🏪 Retirada</button>
+        <button type="button" class="staff-seg-btn" data-mode="entrega">🛵 Entrega</button>
       </div>
 
       <div class="staff-fields">
@@ -64,6 +65,27 @@
           <label for="staff-name" id="staff-name-label">Nome do cliente (opcional)</label>
           <input type="text" id="staff-name" maxlength="60" autocomplete="off">
         </div>
+        <div class="field" id="staff-phone-field" style="display:none;">
+          <label for="staff-phone">Telefone (opcional)</label>
+          <input type="text" id="staff-phone" maxlength="30" inputmode="tel" autocomplete="off" placeholder="Ex.: (21) 99999-9999">
+        </div>
+      </div>
+
+      <div class="staff-delivery" id="staff-delivery-box" style="display:none;">
+        <div id="staff-address-field">
+          <label class="staff-lbl">Bairro de entrega</label>
+          <div class="flavor-mode-options">
+            <button type="button" class="zone-option flavor-mode-btn" data-zone="Piscinão de Ramos">Piscinão de Ramos</button>
+            <button type="button" class="zone-option flavor-mode-btn" data-zone="Ramos"><span class="zone-title">Do outro lado da passarela</span><small class="zone-sub">Ramos</small></button>
+          </div>
+          <div class="zone-address-wrap" style="display:none;">
+            <label class="staff-lbl" for="staff-street">Endereço (rua, número)</label>
+            <input type="text" id="staff-street" class="zone-street-input" maxlength="200" autocomplete="off" placeholder="Rua, número">
+          </div>
+          <input type="hidden" class="zone-hidden-address" id="staff-address">
+        </div>
+        <input type="hidden" id="staff-delivery-flag" value="">
+        <div id="staff-fee-mount"></div>
       </div>
 
       <div class="sm-box">
@@ -71,6 +93,7 @@
           <input type="search" id="sm-q" placeholder="Buscar no cardápio" autocomplete="off" enterkeyhint="search" aria-label="Buscar no cardápio">
           <button type="button" id="sm-clear" aria-label="Limpar busca" hidden>×</button>
         </div>
+        <div class="sm-promos" id="sm-promos" hidden></div>
         <div class="sm-chips" id="sm-chips"></div>
         <div id="sm-list"><div class="empty-items">Carregando cardápio…</div></div>
       </div>
@@ -88,14 +111,22 @@
             <option>Cartão</option>
           </select>
         </div>
+        <div class="field" id="staff-troco-field" style="display:none;">
+          <label for="staff-troco">Troco para quanto? (opcional)</label>
+          <input type="number" id="staff-troco" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 100">
+          <p class="troco-result" id="staff-troco-result"></p>
+        </div>
         <div class="field">
-          <label for="staff-notes">Observação</label>
-          <input type="text" id="staff-notes" maxlength="100" autocomplete="off">
+          <label for="staff-notes">Observação do pedido (opcional)</label>
+          <input type="text" id="staff-notes" maxlength="100" autocomplete="off" placeholder="Ex.: cortar em 8 pedaços">
         </div>
       </div>
 
       <div class="pos-cart-bar">
-        <div class="pos-cart-total">Total: <strong id="staff-total">R$ 0,00</strong></div>
+        <div class="pos-cart-total">
+          <span class="staff-fee-row" id="staff-fee-row" style="display:none;">Taxa de entrega: <b id="staff-fee-value"></b></span>
+          Total: <strong id="staff-total">R$ 0,00</strong>
+        </div>
         <button type="button" class="save-btn" id="staff-send-btn">Enviar para a cozinha</button>
       </div>
     </section>
@@ -116,7 +147,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="/static/cart.js?v=20261205f"></script>
-<script src="/static/funcionarios.js?v=20261212a"></script>
-<script src="/static/funcionarios_menu.js?v=20261207b"></script>
+<script src="/static/funcionarios.js?v=20261215a"></script>
+<script src="/static/funcionarios_menu.js?v=20261215a"></script>
 </body>
 </html>

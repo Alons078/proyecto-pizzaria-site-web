@@ -947,6 +947,7 @@ def calcular_tarifa():
 # ---------- pedidos do cliente (fila de impressão térmica) ----------
 
 MAX_ORDER_ITEMS = 40
+MAX_ITEM_NOTE = 300   # observação de uma linha do pedido (caracteres)
 MAX_UNIT_PRICE = 100000.0   # teto por unidade (R$): barra 1e308 e afins
 MAX_TROCO = 100000.0
 
@@ -1198,7 +1199,13 @@ def _create_order(body, staff=None):
         entry_server_price = priced["price"] if priced["price"] is not None else unit_price
         server_total += entry_server_price * qty
 
-        order_items.append({"name": name, "qty": qty, "unit_price": round(unit_price, 2), "pizza_count": pizza_count})
+        order_line = {"name": name, "qty": qty, "unit_price": round(unit_price, 2), "pizza_count": pizza_count}
+        # Observação da linha (ex.: "Pizza 1: sem cebola"). Não entra no preço
+        # nem no nome (que o servidor confere); fica à parte e sai no ticket.
+        line_note = " ".join(str(entry.get("note") or "").split())[:MAX_ITEM_NOTE]
+        if line_note:
+            order_line["note"] = line_note
+        order_items.append(order_line)
         total += unit_price * qty
         # Subtotal pro pedido mínimo: usa o preço do servidor quando existe
         # (já vale em modo observação), senão o do navegador.
@@ -1240,7 +1247,7 @@ def _create_order(body, staff=None):
         address = ""
     if staff:
         delivery_type = staff["delivery_type"]
-        address = ""
+        address = str(staff.get("address") or "")[:300] if delivery_type == db.DELIVERY_TYPE_VALUE else ""
 
     # Taxa de entrega: o servidor confere de novo se o endereço cita uma zona
     # com taxa fixa. Não aceitamos o valor vindo do navegador, senão qualquer
@@ -1276,7 +1283,7 @@ def _create_order(body, staff=None):
     order = {
         "created_at": db.datetime_now_iso(),
         "customer_name": (staff["customer_name"] if staff else str(body.get("customer_name") or ""))[:120],
-        "customer_phone": "" if staff else str(body.get("customer_phone") or "")[:30],
+        "customer_phone": str(staff.get("phone") or "")[:30] if staff else str(body.get("customer_phone") or "")[:30],
         "delivery_type": delivery_type,
         "address": address,
         "payment_method": payment_method,
@@ -2401,6 +2408,7 @@ def employee_logout():
 
 STAFF_MESA_TYPE = "Mesa"
 STAFF_RETIRADA_TYPE = "Retirada no local"
+STAFF_ENTREGA_TYPE = db.DELIVERY_TYPE_VALUE   # "Entrega (delivery)": segue o fluxo do entregador
 STAFF_PAYMENTS = ("Pagar no final", "Dinheiro", "Pix", "Cartão")
 
 
@@ -2477,6 +2485,8 @@ def _staff_order_view(o):
         "label": o.get("staff_label") or o["customer_name"],
         "delivery_type": o["delivery_type"],
         "is_mesa": o["delivery_type"] == STAFF_MESA_TYPE,
+        "is_delivery": o["delivery_type"] == STAFF_ENTREGA_TYPE,
+        "address": o.get("address") or "",
         "items": o["items"],
         "total": o["total"],
         "payment_method": o["payment_method"],
@@ -2514,15 +2524,27 @@ def staff_create_order():
         if not name:
             return jsonify({"ok": False, "error": "Digite o nome de quem vai retirar."}), 400
         staff = {"delivery_type": STAFF_RETIRADA_TYPE, "label": f"Retirada · {name}", "customer_name": name}
+    elif mode == "entrega":
+        address = " ".join(str(body.get("address") or "").split())[:300]
+        if not name:
+            return jsonify({"ok": False, "error": "Digite o nome do cliente."}), 400
+        if len(address) < 5:
+            return jsonify({"ok": False, "error": "Digite o endereço de entrega."}), 400
+        phone = " ".join(str(body.get("customer_phone") or "").split())[:30]
+        staff = {"delivery_type": STAFF_ENTREGA_TYPE, "label": f"Entrega · {name}", "customer_name": name,
+                 "address": address, "phone": phone}
     else:
-        return jsonify({"ok": False, "error": "Escolha Mesa ou Retirada."}), 400
+        return jsonify({"ok": False, "error": "Escolha Mesa, Retirada ou Entrega."}), 400
     staff["sid"] = sid
     payment = body.get("payment_method")
-    body = {
+    new_body = {
         "items": body.get("items"),
         "payment_method": payment if payment in STAFF_PAYMENTS else STAFF_PAYMENTS[0],
         "notes": body.get("notes"),
     }
+    if mode == "entrega":
+        new_body["troco_paid_with"] = body.get("troco_paid_with")
+    body = new_body
     return _create_order(body, staff=staff)
 
 
@@ -2533,6 +2555,9 @@ def staff_mark_delivered(order_id):
     sid, _ = _staff_session_valid()
     if db.staff_order_session(order_id) != sid:
         return jsonify({"ok": False, "error": "Pedido não encontrado."}), 404
+    order = next((o for o in db.list_staff_orders(sid) if o["id"] == order_id), None)
+    if order and order["delivery_type"] == STAFF_ENTREGA_TYPE:
+        return jsonify({"ok": False, "error": "Pedido de entrega: quem entrega é o entregador."}), 409
     updated = db.advance_order_stage(order_id, "pronto")
     if not updated or updated["stage"] != "entregue":
         return jsonify({"ok": False, "error": "O pedido ainda não está pronto (ou já foi entregue)."}), 409

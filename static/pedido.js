@@ -54,7 +54,7 @@ function render(order) {
     </li>`).join("")}</ol>`;
 
   const items = (order.items || []).map((it) =>
-    `<li>${escapeHTML(it.qty)}x ${escapeHTML(it.name)}</li>`).join("");
+    `<li>${escapeHTML(it.qty)}x ${escapeHTML(it.name)}${it.note ? `<br><em class="item-note">📝 ${escapeHTML(it.note)}</em>` : ""}</li>`).join("");
 
   document.getElementById("t-content").innerHTML = `
     <div class="track-headline">${escapeHTML(headline(order))}</div>

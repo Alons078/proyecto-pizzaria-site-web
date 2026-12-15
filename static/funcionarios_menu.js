@@ -83,12 +83,16 @@ function smRender() {
     .join("");
 
   const q = smNorm(smQuery.trim());
-  const promos = (smCat === "todos" || smCat === "promocoes")
+  // Promoções ficam em destaque no topo; na lista só aparecem na aba
+  // "Promoções" ou quando a busca acha.
+  const promos = (smCat === "promocoes" || (q && smCat === "todos"))
     ? smPromos().filter((p) => smNorm(p.name).includes(q)) : [];
+  smRenderPromoStrip(!q && smCat === "todos");
   const rows = smCat === "promocoes" ? []
     : smItems().filter((i) => (smCat === "todos" || i.category === smCat) && smNorm(i.name).includes(q));
   smEl("sm-clear").hidden = !smQuery;
   if (!rows.length && !promos.length) {
+    if (smCat === "todos" && !q && smPromos().length) { smEl("sm-list").innerHTML = ""; return; }
     smEl("sm-list").innerHTML = `<div class="empty-items">${q ? `Nenhum item com "${escapeHTML(smQuery.trim())}"` : "Nenhum item neste cardápio."}</div>`;
     return;
   }
@@ -130,6 +134,22 @@ function smRender() {
   }).join("");
 }
 
+function smRenderPromoStrip(show) {
+  const box = smEl("sm-promos");
+  const promos = smPromos();
+  box.hidden = !(show && promos.length);
+  if (box.hidden) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="sm-promos-title">🔥 Promoções</div><div class="sm-promos-row">${promos.map((p) => {
+    const n = smPromoInCart(p.id);
+    const sizesTxt = (p.slots || []).filter((sl) => sl.category === "pizza" && sl.size_name).map((sl) => sl.size_name).join(" + ");
+    return `<button type="button" class="sm-promo-card" data-promo="${escapeHTML(p.id)}">
+      <b>${escapeHTML(p.name)}</b>
+      <span>${formatPrice(p.price)}${sizesTxt ? ` · ${escapeHTML(sizesTxt)}` : ""}</span>
+      <em>Escolher sabores</em>${n ? `<i>${n}</i>` : ""}
+    </button>`;
+  }).join("")}</div>`;
+}
+
 function smPromoInCart(id) {
   return cartLoad()
     .filter((l) => l.type === "promotion" && String(l.id) === String(id))
@@ -146,6 +166,87 @@ function smAddSimple(id) {
   });
   renderCart();
   showToast(`Adicionado: ${item.name}`);
+}
+
+/* ---------- observações (sem cebola etc.) na janela da pizza e da promoção ----------
+ * Opcional. Na promoção com 2+ pizzas dá para escolher "Pizza 1", "Pizza 2"
+ * ou "As duas"; o texto final vai junto da linha do pedido (campo note). */
+
+const SM_NOTE_CHIPS = ["Sem cebola", "Sem azeitona", "Sem tomate", "Bem assada"];
+
+function smNoteTargets(s) {
+  if (s.kind !== "promo") return [];
+  const list = [];
+  (s.promo.slots || []).forEach((slot, i) => {
+    if (slot.category === "pizza") list.push({ id: String(i), label: slot.label || `Pizza ${list.length + 1}` });
+  });
+  if (list.length < 2) return [];
+  return [...list, { id: "all", label: list.length === 2 ? "As duas" : "Todas" }];
+}
+
+function smNoteTarget(s) {
+  return s.noteTarget || (smNoteTargets(s).length ? "all" : "");
+}
+
+function smNoteAdd(s, text, target) {
+  const clean = String(text || "").trim().slice(0, 60);
+  if (!clean || s.notes.length >= 8) return;
+  if (s.notes.some((n) => n.target === target && smNorm(n.text) === smNorm(clean))) return;
+  s.notes.push({ text: clean, target });
+}
+
+function smNotesHTML(s) {
+  const targets = smNoteTargets(s);
+  const target = smNoteTarget(s);
+  const label = (id) => (targets.find((t) => t.id === id) || {}).label || "";
+  let html = `<div class="sm-lbl">Observação (opcional)</div><div class="sm-notes">`;
+  if (targets.length) {
+    html += `<div class="sm-note-for">Vale para:</div><div class="sm-opts">${targets.map((t) =>
+      `<button type="button" class="sm-op sm-op-sm${t.id === target ? " is-on" : ""}" data-sx="ntarget" data-v="${escapeHTML(t.id)}">${escapeHTML(t.label)}</button>`).join("")}</div>`;
+  }
+  html += `<div class="sm-opts sm-note-chips">${SM_NOTE_CHIPS.map((c) => {
+    const on = s.notes.some((n) => n.target === target && smNorm(n.text) === smNorm(c));
+    return `<button type="button" class="sm-op sm-op-sm${on ? " is-on" : ""}" data-sx="nchip" data-v="${escapeHTML(c)}">${escapeHTML(c)}</button>`;
+  }).join("")}</div>
+    <div class="sm-note-add">
+      <input type="text" class="sm-note-input" data-sx="ntext" maxlength="60" autocomplete="off" placeholder="Outra observação…" value="${escapeHTML(s.noteDraft)}">
+      <button type="button" class="add-item-btn" data-sx="nadd">Adicionar</button>
+    </div>`;
+  if (s.notes.length) {
+    html += `<div class="sm-tags">${s.notes.map((n, i) =>
+      `<span class="sm-tag">${targets.length ? `<b>${escapeHTML(label(n.target))}:</b> ` : ""}${escapeHTML(n.text)}<button type="button" data-sx="ndel" data-i="${i}" aria-label="Remover observação">×</button></span>`).join("")}</div>`;
+  }
+  return `${html}</div>`;
+}
+
+/* Texto final: "sem cebola, sem tomate" ou, na promoção, "Pizza 1: sem cebola | As duas: bem assada". */
+function smNoteText(s) {
+  const targets = smNoteTargets(s);
+  const list = [...s.notes];
+  const draft = s.noteDraft.trim();
+  if (draft) list.push({ text: draft.slice(0, 60), target: smNoteTarget(s) });
+  if (!list.length) return "";
+  if (!targets.length) return list.map((n) => n.text).join(", ");
+  const groups = new Map();
+  list.forEach((n) => { groups.set(n.target, [...(groups.get(n.target) || []), n.text]); });
+  return [...groups.entries()]
+    .map(([id, texts]) => `${(targets.find((t) => t.id === id) || { label: "Todas" }).label}: ${texts.join(", ")}`)
+    .join(" | ");
+}
+
+function smNoteClick(s, el) {
+  const act = el.dataset.sx;
+  if (act === "ntarget") s.noteTarget = el.dataset.v;
+  else if (act === "nchip") {
+    const target = smNoteTarget(s);
+    const at = s.notes.findIndex((n) => n.target === target && smNorm(n.text) === smNorm(el.dataset.v));
+    if (at >= 0) s.notes.splice(at, 1); else smNoteAdd(s, el.dataset.v, target);
+  } else if (act === "nadd") {
+    smNoteAdd(s, s.noteDraft, smNoteTarget(s));
+    s.noteDraft = "";
+  } else if (act === "ndel") s.notes.splice(Number(el.dataset.i), 1);
+  else return false;
+  return true;
 }
 
 /* ---------- janela da pizza (tamanho, meio a meio, borda) ---------- */
@@ -233,7 +334,7 @@ function smOpenSheet(id) {
     const found = sizes.find((s) => String(s.id) === String(last));
     sizeId = (found || sizes[0]).id;
   }
-  smSheet = { item, sizeId, mode: "one", count: 2, ids: [], bordaId: null, qty: 1 };
+  smSheet = { item, sizeId, mode: "one", count: 2, ids: [], bordaId: null, qty: 1, notes: [], noteDraft: "", noteTarget: "" };
   smDrawSheet();
   smEl("sm-scrim").hidden = false;
   document.body.classList.add("sm-lock");
@@ -287,6 +388,7 @@ function smDrawSheet() {
       `<button type="button" class="sm-op${String(s.bordaId) === String(b.id) ? " is-on" : ""}" data-sx="borda" data-v="${escapeHTML(b.id)}">${escapeHTML(b.name)} <small>+${formatPrice(b.price)}</small></button>`).join("")}</div>`;
   }
 
+  html += smNotesHTML(s);
   html += `<div class="sm-foot">
     <div class="sm-step"><button type="button" data-sx="qty" data-d="-1" aria-label="Menos">−</button><span>${s.qty}</span><button type="button" class="is-plus" data-sx="qty" data-d="1" aria-label="Mais">+</button></div>
     <button type="button" class="save-btn sm-confirm" data-sx="confirm">Adicionar · ${formatPrice(smSheetPrice() * s.qty)}</button>
@@ -304,8 +406,9 @@ function smConfirm() {
   if (split) key += `-div-${[...s.ids].map(Number).sort((a, b) => a - b).join("-")}`;
   if (s.bordaId != null) key += `-borda-${s.bordaId}`;
   const name = smSheetName();
+  const note = smNoteText(s);
   cartAdd({
-    key, type: "item", id: s.item.id, name, qty: s.qty,
+    key: noteKey(key, note), base_key: key, note, type: "item", id: s.item.id, name, qty: s.qty,
     unit_price: smSheetPrice(),
     sel: { size_id: size ? size.id : null, split_ids: split ? s.ids.map(Number) : null, borda_id: s.bordaId == null ? null : s.bordaId },
     pizza_count: 1,
@@ -326,7 +429,7 @@ function smOpenPromo(id) {
   const promo = smPromoById(id);
   if (!promo) return;
   smSheet = {
-    kind: "promo", promo, qty: 1, tried: false,
+    kind: "promo", promo, qty: 1, tried: false, notes: [], noteDraft: "", noteTarget: "",
     slots: (promo.slots || []).map(() => ({ mode: "one", ids: [null, null], bordaId: null })),
   };
   smDrawSheet();
@@ -420,6 +523,7 @@ function smDrawPromo() {
     html += `</div>`;
   });
 
+  html += smNotesHTML(s);
   html += `<div class="sm-foot">
     <div class="sm-step"><button type="button" data-sx="qty" data-d="-1" aria-label="Menos">−</button><span>${s.qty}</span><button type="button" class="is-plus" data-sx="qty" data-d="1" aria-label="Mais">+</button></div>
     <button type="button" class="save-btn sm-confirm" data-sx="confirm">Adicionar · ${formatPrice(smPromoPrice() * s.qty)}</button>
@@ -442,8 +546,12 @@ function smConfirmPromo() {
     return sel.ids.join("-") + (st.bordaId != null ? `b${st.bordaId}` : "");
   }).join("_");
   const name = smPromoName();
+  const note = smNoteText(s);
+  const baseKey = `promo-${s.promo.id}-${choiceKey}`;
   cartAdd({
-    key: `promo-${s.promo.id}-${choiceKey}`,
+    key: noteKey(baseKey, note),
+    base_key: baseKey,
+    note,
     type: "promotion",
     id: s.promo.id,
     name,
@@ -464,6 +572,7 @@ function smSheetClick(event) {
   const act = el.dataset.sx;
   if (act === "close") { smCloseSheet(); return; }
   if (act === "confirm") { if (s.kind === "promo") smConfirmPromo(); else smConfirm(); return; }
+  if (smNoteClick(s, el)) { smDrawSheet(); return; }
   if (act === "pmode") { const st = s.slots[Number(el.dataset.slot)]; st.mode = st.mode === "split" ? "one" : "split"; smDrawSheet(); return; }
   if (act === "pborda") { s.slots[Number(el.dataset.slot)].bordaId = el.dataset.v === "" ? null : el.dataset.v; smDrawSheet(); return; }
   if (act === "size") { s.sizeId = el.dataset.v; s.ids = []; }
@@ -501,6 +610,21 @@ function smBind() {
     }
   });
   smEl("sm-sheet").addEventListener("click", smSheetClick);
+  smEl("sm-sheet").addEventListener("input", (e) => {
+    if (smSheet && e.target.matches('[data-sx="ntext"]')) smSheet.noteDraft = e.target.value;
+  });
+  smEl("sm-sheet").addEventListener("keydown", (e) => {
+    if (smSheet && e.key === "Enter" && e.target.matches('[data-sx="ntext"]')) {
+      e.preventDefault();
+      smNoteAdd(smSheet, smSheet.noteDraft, smNoteTarget(smSheet));
+      smSheet.noteDraft = "";
+      smDrawSheet();
+    }
+  });
+  smEl("sm-promos").addEventListener("click", (e) => {
+    const promo = e.target.closest("[data-promo]");
+    if (promo) smOpenPromo(promo.dataset.promo);
+  });
   smEl("sm-sheet").addEventListener("change", (e) => {
     const ps = e.target.closest('select[data-sx="pflavor"]');
     if (ps && smSheet && smSheet.kind === "promo") {

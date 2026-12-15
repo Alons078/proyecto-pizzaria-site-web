@@ -104,6 +104,63 @@ class StaffOrdersTest(AppTestCase):
         self.assertEqual(o["delivery_type"], "Retirada no local")
         self.assertEqual(o["address"], "")
 
+    def test_item_note_is_saved(self):
+        c = self.staff()
+        line = self.line()
+        line["note"] = "  Pizza 1: sem cebola |   As duas: bem assada  "
+        r = c.post("/api/funcionarios/pedidos", json={"mode": "mesa", "table": "3", "items": [line]})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        o = self.db.get_order_by_token(r.get_json()["track_token"])
+        self.assertEqual(o["items"][0]["note"], "Pizza 1: sem cebola | As duas: bem assada")
+        # sem observação: a chave nem aparece
+        r = c.post("/api/funcionarios/pedidos", json={"mode": "mesa", "table": "4", "items": [self.line()]})
+        o = self.db.get_order_by_token(r.get_json()["track_token"])
+        self.assertNotIn("note", o["items"][0])
+        # a observação não pode ser longa demais
+        line["note"] = "x" * 1000
+        r = c.post("/api/funcionarios/pedidos", json={"mode": "mesa", "table": "5", "items": [line]})
+        o = self.db.get_order_by_token(r.get_json()["track_token"])
+        self.assertEqual(len(o["items"][0]["note"]), self.app.MAX_ITEM_NOTE)
+
+    def test_entrega_order(self):
+        c = self.staff()
+        r = c.post("/api/funcionarios/pedidos", json={"mode": "entrega", "items": [self.line()]})
+        self.assertEqual(r.status_code, 400)   # sem nome
+        r = c.post("/api/funcionarios/pedidos", json={"mode": "entrega", "customer_name": "Lia", "items": [self.line()]})
+        self.assertEqual(r.status_code, 400)   # sem endereço
+        r = c.post("/api/funcionarios/pedidos", json={
+            "mode": "entrega", "customer_name": "Lia", "customer_phone": "(21) 99999-0000",
+            "address": "Rua A, 10, Piscinão de Ramos", "payment_method": "Dinheiro",
+            "troco_paid_with": 100, "items": [self.line()]})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        o = self.db.get_order_by_token(r.get_json()["track_token"])
+        self.assertEqual(o["delivery_type"], "Entrega (delivery)")
+        self.assertEqual(o["address"], "Rua A, 10, Piscinão de Ramos")
+        self.assertEqual(o["customer_name"], "Lia")
+        self.assertEqual(o["customer_phone"], "(21) 99999-0000")
+        self.assertIsNotNone(o["delivery_fee"])           # a taxa da zona entra no total
+        self.assertAlmostEqual(o["total"], self.line()["unit_price"] * 2 + o["delivery_fee"], places=2)
+        self.assertEqual(o["troco_paid_with"], 100)
+        mine = c.get("/api/funcionarios/pedidos").get_json()["orders"][0]
+        self.assertTrue(mine["is_delivery"])
+        self.assertFalse(mine["is_mesa"])
+        self.assertEqual(mine["label"], "Entrega · Lia")
+        # entrega quem faz é o entregador: o funcionário não marca como entregue
+        kitchen = self.employee()
+        for stage in ("confirmado", "preparando"):
+            kitchen.post(f"/api/cozinha/pedidos/{o['id']}/avancar", json={"from_stage": stage})
+        self.assertEqual(c.post(f"/api/funcionarios/pedidos/{o['id']}/entregue").status_code, 409)
+        self.assertEqual(self.db.get_order_stage(o["id"]), "pronto")
+
+    def test_mesa_and_retirada_ignore_address(self):
+        c = self.staff()
+        r = c.post("/api/funcionarios/pedidos", json={
+            "mode": "mesa", "table": "2", "address": "Rua B, 5", "customer_phone": "123", "items": [self.line()]})
+        o = self.db.get_order_by_token(r.get_json()["track_token"])
+        self.assertEqual(o["address"], "")
+        self.assertEqual(o["customer_phone"], "")
+        self.assertIsNone(o["delivery_fee"])
+
     def test_remove_access_logs_out(self):
         c = self.staff("Removivel")
         req = next(x for x in self.admin_c.get("/api/admin/funcionarios/pedidos-acesso").get_json()["requests"] if x["name"] == "Removivel")

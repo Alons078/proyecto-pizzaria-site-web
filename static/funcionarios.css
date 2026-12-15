@@ -160,3 +160,77 @@ body.sm-lock { overflow: hidden; }
 .sm-err { color: var(--tomato); font-size: 13px; margin: 8px 0 0; }
 .sm-slot .sm-op.is-on { background: var(--ember); border-color: var(--ember); color: #1a0f08; }
 .sm-slot .sm-sw.is-on i { background: var(--ember); }
+
+/* ---------- Mesa / Retirada / Entrega ---------- */
+.staff-seg { grid-template-columns: repeat(3, 1fr); }
+.staff-seg-btn { padding: 12px 6px; font-size: 14px; }
+.staff-lbl { display: block; font: 12px var(--font-mono); color: var(--ink-soft); letter-spacing: .04em; margin: 4px 0 6px; }
+.staff-delivery { margin: 0 0 16px; }
+.staff-delivery .zone-address-wrap { margin-top: 10px; }
+.staff-delivery .zone-street-input {
+  width: 100%; height: 48px; border-radius: 12px;
+  border: 1px solid var(--line-strong); background: var(--paper);
+  color: var(--ink); font: 16px var(--font-body); padding: 0 14px;
+}
+.staff-delivery #staff-fee-mount { margin-top: 10px; }
+.staff-fee-row { display: block; font-size: 12px; color: var(--ink-soft); margin-bottom: 2px; }
+
+/* ---------- observação por item no pedido ---------- */
+.staff-note-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.staff-note-text { font-size: 13px; color: var(--ember-dark); overflow-wrap: anywhere; }
+.staff-note-btn {
+  border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-soft);
+  border-radius: 999px; padding: 6px 12px; font: 600 12px var(--font-body); cursor: pointer;
+}
+.staff-note-edit { display: flex; gap: 8px; }
+.staff-note-input {
+  flex: 1; min-width: 0; height: 44px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--paper-warm);
+  color: var(--ink); font: 16px var(--font-body); padding: 0 12px;
+}
+
+/* ---------- promoções em destaque ---------- */
+.sm-promos { margin: 0 0 12px; }
+.sm-promos[hidden] { display: none; }
+.sm-promos-title { font: italic 600 17px var(--font-display); margin-bottom: 8px; }
+.sm-promos-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.sm-promos-row::-webkit-scrollbar { display: none; }
+.sm-promo-card {
+  position: relative; flex: 1 0 220px; text-align: left;
+  display: flex; flex-direction: column; gap: 2px;
+  background: var(--paper); color: var(--ink);
+  border: 2px solid var(--ember); border-radius: 16px;
+  padding: 14px 16px; cursor: pointer;
+}
+.sm-promo-card b { font-size: 16px; }
+.sm-promo-card span { font-size: 13px; color: var(--ink-soft); }
+.sm-promo-card em { font-style: normal; font: 600 13px var(--font-body); color: var(--ember); margin-top: 6px; }
+.sm-promo-card i {
+  position: absolute; top: -8px; right: -6px; min-width: 24px; height: 24px; padding: 0 6px;
+  border-radius: 999px; background: var(--ink); color: var(--paper);
+  font: 600 12px var(--font-body); font-style: normal; display: flex; align-items: center; justify-content: center;
+}
+
+/* ---------- observação na janela da pizza/promoção ---------- */
+.sm-notes { display: grid; gap: 8px; }
+.sm-note-for { font-size: 13px; color: var(--ink-soft); }
+.sm-op-sm { padding: 9px 12px; font-size: 13px; }
+.sm-note-add { display: flex; gap: 8px; }
+.sm-note-input {
+  flex: 1; min-width: 0; height: 44px; border-radius: 12px;
+  border: 1px solid var(--line-strong); background: var(--paper);
+  color: var(--ink); font: 16px var(--font-body); padding: 0 12px;
+}
+.sm-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.sm-tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--paper); border: 1px solid var(--ember); border-radius: 999px;
+  padding: 5px 6px 5px 12px; font-size: 13px;
+}
+.sm-tag button { border: none; background: transparent; color: var(--ink-soft); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 6px; }
+
+.staff-seg-btn { white-space: nowrap; padding: 12px 2px; font-size: 13px; }
+.staff-delivery .zone-option { background: var(--paper); border: 1px solid var(--line-strong); color: var(--ink); min-height: 52px; }
+.staff-delivery .zone-option .zone-sub { color: var(--ink-soft); }
+.staff-delivery .zone-option.selected { background: var(--ember); border-color: var(--ember); color: #1a0f08; font-weight: 600; }
+.staff-delivery .zone-option.selected .zone-sub { color: #1a0f08; }

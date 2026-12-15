@@ -4164,3 +4164,6 @@ body.dv { min-height: 100vh; }
 .rpa-nudge-close { width: 28px; height: 28px; border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; opacity: 0.6; }
 @keyframes rpa-pop { from { transform: translateY(8px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .rpa-nudge { animation: none; } }
+
+/* observação de um item do pedido (cozinha, entregador, acompanhamento) */
+.item-note { font-style: normal; font-size: 13px; color: var(--ember-dark); }

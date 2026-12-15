@@ -165,7 +165,7 @@ let cancelSoundTimer = null;
 
 function cancelAlertHTML(o) {
   const items = (o.items || []).map((it) =>
-    `<li><strong>${escapeHTML(it.qty)}x</strong> ${escapeHTML(it.name)}</li>`).join("");
+    `<li><strong>${escapeHTML(it.qty)}x</strong> ${escapeHTML(it.name)}${it.note ? `<br><em class="item-note">📝 ${escapeHTML(it.note)}</em>` : ""}</li>`).join("");
   return `
     <div class="kc-card" role="alertdialog" aria-modal="true" aria-labelledby="kc-title">
       <p class="kc-eyebrow">❌ PEDIDO CANCELADO</p>
@@ -301,7 +301,7 @@ function priceAlertHTML(order) {
 function orderHTML(order) {
   const isOpen = openIds.has(order.id);
   const items = (order.items || []).map((it) =>
-    `<li><strong>${escapeHTML(it.qty)}x</strong> ${escapeHTML(it.name)}</li>`).join("");
+    `<li><strong>${escapeHTML(it.qty)}x</strong> ${escapeHTML(it.name)}${it.note ? `<br><em class="item-note">📝 ${escapeHTML(it.note)}</em>` : ""}</li>`).join("");
   const age = order.age_min == null ? "" : ` · há ${order.age_min} min`;
   const alert = priceAlertHTML(order);
   const details = [

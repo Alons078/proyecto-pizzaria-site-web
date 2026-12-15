@@ -53,7 +53,7 @@ function barHTML(order) {
 function orderHTML(order) {
   const cancelled = order.stage === "cancelado";
   const done = order.stage === "entregue";
-  const items = (order.items || []).map((it) => `<li>${escapeHTML(it.qty)}x ${escapeHTML(it.name)}</li>`).join("");
+  const items = (order.items || []).map((it) => `<li>${escapeHTML(it.qty)}x ${escapeHTML(it.name)}${it.note ? `<br><em class="item-note">📝 ${escapeHTML(it.note)}</em>` : ""}</li>`).join("");
   const age = order.age_min == null ? "" : `há ${order.age_min} min · `;
   return `
   <article class="my-order${cancelled ? " is-cancelled" : ""}${done ? " is-done" : ""}" data-token="${escapeHTML(order.token)}">

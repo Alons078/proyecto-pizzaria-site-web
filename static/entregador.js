@@ -221,7 +221,7 @@ function orderHTML(order) {
   const isReady = order.stage === "pronto";
   const busy = busyIds.has(order.id) ? " disabled" : "";
   const items = (order.items || []).map((it) =>
-    `<li><strong>${escapeHTML(it.qty)}×</strong> ${escapeHTML(it.name)}</li>`).join("");
+    `<li><strong>${escapeHTML(it.qty)}×</strong> ${escapeHTML(it.name)}${it.note ? `<br><em class="item-note">📝 ${escapeHTML(it.note)}</em>` : ""}</li>`).join("");
   const summary = itemsSummary(order);
   const minutes = isReady ? order.ready_min : order.route_min;
   const time = minutes == null ? "" : minutes < 1 ? "agora" : `há ${minutes} min`;
