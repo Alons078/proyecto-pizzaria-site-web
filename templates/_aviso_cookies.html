@@ -1,0 +1,15 @@
+{# Aviso de cookies. A medição (Google Analytics) só carrega depois do "Aceitar". #}
+<div class="privacy-banner" id="privacy-banner" role="region" aria-label="Aviso de cookies" style="display:none;">
+  <div class="privacy-banner-inner">
+    <p class="privacy-banner-text">
+      {% if ga_id %}Guardamos no seu aparelho o que o pedido precisa para funcionar. Se você aceitar, usamos também cookies do Google Analytics para contar visitas.
+      {% else %}Guardamos no seu aparelho só o que o pedido precisa para funcionar, como o seu carrinho. Não usamos cookies de propaganda.{% endif %}
+      <a class="privacy-link-btn" href="/privacidade">Saiba mais</a>
+    </p>
+    <div class="privacy-banner-actions">
+      {% if ga_id %}<button type="button" class="privacy-btn" id="privacy-reject-btn">Rejeitar</button>
+      <button type="button" class="privacy-btn" id="privacy-accept-btn">Aceitar</button>
+      {% else %}<button type="button" class="privacy-btn" id="privacy-accept-btn">Entendi</button>{% endif %}
+    </div>
+  </div>
+</div>

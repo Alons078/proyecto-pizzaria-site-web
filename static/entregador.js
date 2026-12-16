@@ -279,7 +279,7 @@ function updateFilterChips() {
 function render() {
   const list = document.getElementById("d-list");
   document.getElementById("d-count").textContent = orders.length ? `(${orders.length})` : "";
-  document.title = orders.length ? `(${orders.length}) Entregador · Rey Pizzaria` : "Entregador · Rey Pizzaria";
+  document.title = orders.length ? `(${orders.length}) Entregador · Rei Pizzaria` : "Entregador · Rei Pizzaria";
   updateFilterChips();
   if (courierFilter === "cozinha") { renderUpcoming(list); return; }
   if (!orders.length) {

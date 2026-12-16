@@ -203,6 +203,31 @@ function cartOrderMessage(cart, total, checkout) {
  * pegar), mas sem travar o cliente: mesmo que isso falhe (sem internet no
  * momento, servidor fora do ar), o pedido continua indo pelo WhatsApp
  * normalmente — só não vai sair impresso sozinho. */
+/* Cópia leve (WebP) de uma foto enviada pelo admin; outros endereços ficam
+ * iguais. O servidor gera a cópia (fotos.py) e, se falhar, usa a original. */
+function fotoLeve(url, width) {
+  const match = /^\/static\/uploads\/([^/?#]+\.(?:png|jpe?g|webp))$/i.exec(url || "");
+  return match ? `/foto/${width}/${match[1]}.webp` : url;
+}
+
+/* Confere os dados de contato antes de enviar. Mesmas regras do servidor
+ * (_contact_error em app.py). Devolve null ou { field, message }. */
+function cartContactError({ name, phone, delivery, address }) {
+  const letters = (name.match(/\p{L}/gu) || []).length;
+  if (letters < 2 || /https?:|www\./i.test(name)) {
+    return { field: "name", message: "Digite seu nome para confirmar o pedido." };
+  }
+  let digits = phone.replace(/\D/g, "");
+  if (digits.length > 11 && digits.startsWith("55")) digits = digits.slice(2);
+  if (digits.length < 8 || digits.length > 11 || /^(\d)\1+$/.test(digits)) {
+    return { field: "phone", message: "Confira seu telefone: digite o DDD e o número, por exemplo (21) 99999-9999." };
+  }
+  if (delivery === "Entrega (delivery)" && address.length < 5) {
+    return { field: "address", message: "Escolha o bairro e digite a rua e o número da entrega." };
+  }
+  return null;
+}
+
 function cartRegisterOrder(cart, checkout) {
   cartFlag(DRINKS_OFF_KEY, false);   // pedido novo: a sugestão de bebidas volta a aparecer
   const payload = {
@@ -217,6 +242,7 @@ function cartRegisterOrder(cart, checkout) {
     payment_method: checkout.payment,
     notes: checkout.notes,
     troco_paid_with: checkout.trocoPaidWith,
+    website: checkout.website || "",   // campo escondido contra robôs
   };
   // Devolve uma Promise com o código de acompanhamento (ou null se falhar;
   // nesse caso o motivo fica em cartRegisterError, para cartGoToTracking avisar).
@@ -603,7 +629,7 @@ async function cartMountDrinks(container, onAdded) {
       </div>
       <div class="drinks-row">${drinks.map((d) => `
         <div class="drink-card">
-          ${d.image ? `<img src="${cartEsc(d.image)}" alt="" loading="lazy">` : `<span class="drink-emoji" aria-hidden="true">🥤</span>`}
+          ${d.image ? `<img src="${cartEsc(fotoLeve(d.image, 320))}" alt="" loading="lazy">` : `<span class="drink-emoji" aria-hidden="true">🥤</span>`}
           <span class="drink-name">${cartEsc(d.name)}</span>
           <span class="drink-price">${cartFormatPrice(d.price)}</span>
           <button type="button" class="drink-add" data-id="${cartEsc(d.id)}">+ Adicionar</button>

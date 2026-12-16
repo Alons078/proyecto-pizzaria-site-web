@@ -3,16 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<link rel="icon" type="image/png" href="/static/entregador-icon-192.png">
-<title>Promoção · Rey Pizzaria</title>
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="96x96" href="/static/favicon-96.png">
+{% include '_seo.html' %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261206j">
+<link rel="stylesheet" href="/static/style.css?v=20261216d">
 </head>
 <body>
 
 <header class="top">
   <div class="brand">
-    <a href="/"><img class="brand-logo" id="brand-logo" alt="Rey Pizzaria" style="display:none;"><span id="brand-name">Rei Pizzaria</span></a>
+    <a href="/"><img class="brand-logo" id="brand-logo" alt="Rei Pizzaria" style="display:none;"><span id="brand-name">Rei Pizzaria</span></a>
   </div>
   <a href="/carrinho" class="cart-link" aria-label="Ver carrinho">
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2.5l2.2 10.2a1.5 1.5 0 0 0 1.5 1.2h8.3a1.5 1.5 0 0 0 1.5-1.1L21 8H6.3"></path><circle cx="10" cy="19.5" r="1.4"></circle><circle cx="17" cy="19.5" r="1.4"></circle></svg><span id="cart-badge" class="cart-badge" style="display:none;">0</span>
@@ -27,12 +30,16 @@
   </div>
 </main>
 
-<script src="/static/cart.js?v=20261206i"></script>
+{% include '_rodape.html' %}
+{% include '_aviso_cookies.html' %}
+
+<script src="/static/cart.js?v=20261216d"></script>
 <script src="/static/live.js"></script>
 <script>
 const PROMO_ID = {{ promo_id }};
 </script>
-<script src="/static/promocao.js?v=20261206i"></script>
-<script src="/static/assistente.js?v=20261206i" defer></script>
+<script src="/static/promocao.js?v=20261216d"></script>
+<script src="/static/assistente.js?v=20261216d" defer></script>
+{% include '_medicao.html' %}
 </body>
 </html>

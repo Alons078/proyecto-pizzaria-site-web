@@ -119,16 +119,16 @@ function renderCart() {
     </div>
 
     <div class="checkout-field">
-      <label>Seu nome</label>
-      <input type="text" id="checkout-name" placeholder="Nome para o pedido">
+      <label for="checkout-name">Seu nome</label>
+      <input type="text" id="checkout-name" placeholder="Nome para o pedido" autocomplete="name" maxlength="120" required>
     </div>
     <div class="checkout-field">
-      <label>Seu telefone</label>
-      <input type="tel" id="checkout-phone" placeholder="Ex.: (21) 99999-9999" inputmode="tel">
+      <label for="checkout-phone">Seu telefone</label>
+      <input type="tel" id="checkout-phone" placeholder="Ex.: (21) 99999-9999" inputmode="tel" autocomplete="tel" maxlength="20" required>
       <p class="checkout-hint">É para o entregador poder te ligar caso precise de alguma informação.</p>
     </div>
     <div class="checkout-field">
-      <label>Forma de entrega</label>
+      <label for="checkout-delivery">Forma de entrega</label>
       <select id="checkout-delivery">
         <option value="Retirada no local">Retirada no local</option>
         <option value="Entrega (delivery)">Entrega (delivery)</option>
@@ -141,14 +141,14 @@ function renderCart() {
         <button type="button" class="zone-option flavor-mode-btn" data-zone="Ramos"><span class="zone-title">Do outro lado da passarela</span><small class="zone-sub">Ramos</small></button>
       </div>
       <div class="zone-address-wrap" style="display:none;">
-        <label>Seu endereço (rua, número)</label>
-        <input type="text" class="zone-street-input" placeholder="Rua, número">
+        <label for="checkout-street">Seu endereço (rua, número)</label>
+        <input type="text" class="zone-street-input" id="checkout-street" placeholder="Rua, número" autocomplete="street-address" maxlength="200">
       </div>
       <input type="hidden" class="zone-hidden-address" id="checkout-address">
     </div>
     <div class="checkout-field" id="fee-field"></div>
     <div class="checkout-field">
-      <label>Forma de pagamento</label>
+      <label for="checkout-payment">Forma de pagamento</label>
       <select id="checkout-payment">
         <option value="Dinheiro">Dinheiro</option>
         <option value="Cartão na entrega">Cartão na entrega</option>
@@ -157,19 +157,25 @@ function renderCart() {
     </div>
     <div class="checkout-field pix-section" id="pix-section" style="display:none;"></div>
     <div class="checkout-field" id="troco-field">
-      <label>Troco para quanto? (opcional)</label>
+      <label for="checkout-troco">Troco para quanto? (opcional)</label>
       <input type="number" id="checkout-troco" placeholder="Ex.: 100" min="0" step="0.01" inputmode="decimal">
       <p class="troco-result" id="troco-result"></p>
     </div>
     <div class="checkout-field">
-      <label>Observações (opcional)</label>
+      <label for="checkout-notes">Observações (opcional)</label>
       <textarea id="checkout-notes" rows="2" maxlength="100" aria-describedby="checkout-notes-count" placeholder="Ex.: sem cebola, troco para R$ 100..."></textarea>
       <p class="char-count" id="checkout-notes-count" aria-live="polite">0/100</p>
     </div>
 
+    <div class="hp-field" aria-hidden="true">
+      <label for="checkout-website">Não preencha este campo</label>
+      <input type="text" id="checkout-website" tabindex="-1" autocomplete="off">
+    </div>
+
+    <p class="checkout-hint">Ao confirmar, você concorda com os <a href="/termos" target="_blank">Termos</a> e a <a href="/privacidade" target="_blank">Política de Privacidade</a>.</p>
     <a href="#" class="checkout-btn${storeInfo.is_open === false ? " is-disabled" : ""}" id="checkout-btn"${storeInfo.is_open === false ? ' aria-disabled="true"' : ""}>📲 Confirmar pedido pelo WhatsApp</a>
     ${storeInfo.is_open === false ? `<p class="store-closed-notice">🔒 A loja está fechada agora${storeInfo.hours && storeInfo.hours.open ? ` — abre às ${escapeHTML(storeInfo.hours.open)}` : ""}. Não é possível fechar pedidos fora do horário de funcionamento.</p>` : ""}
-    <p class="product-warning" id="checkout-warning"></p>
+    <p class="product-warning" id="checkout-warning" role="alert"></p>
   `;
 
   const deliverySelect = document.getElementById("checkout-delivery");
@@ -461,16 +467,21 @@ function sendToWhatsApp(cart, subtotal, feeCtl) {
   const notes = document.getElementById("checkout-notes").value.trim().slice(0, 100);
   const trocoRaw = document.getElementById("checkout-troco").value.trim();
 
-  if (!name) {
-    warningEl.textContent = "Digite seu nome para confirmar o pedido.";
-    return;
-  }
-  if (!customerPhone) {
-    warningEl.textContent = "Digite seu telefone para confirmar o pedido.";
-    return;
-  }
-  if (delivery === "Entrega (delivery)" && !address) {
-    warningEl.textContent = "Digite o endereço de entrega.";
+  const fields = {
+    name: document.getElementById("checkout-name"),
+    phone: document.getElementById("checkout-phone"),
+    address: document.getElementById("checkout-street"),
+  };
+  Object.values(fields).forEach((field) => field.removeAttribute("aria-invalid"));
+  const contactError = cartContactError({ name, phone: customerPhone, delivery, address });
+  if (contactError) {
+    warningEl.textContent = contactError.message;
+    fields[contactError.field].setAttribute("aria-invalid", "true");
+    fields[contactError.field].focus();
+    // Sem bairro escolhido, o campo da rua ainda está escondido.
+    if (contactError.field === "address" && document.activeElement !== fields.address) {
+      document.querySelector("#address-field .zone-option").focus();
+    }
     return;
   }
   if (feeCtl.isBusy()) {
@@ -512,6 +523,7 @@ function sendToWhatsApp(cart, subtotal, feeCtl) {
   const checkout = {
     name, phone: customerPhone, delivery, address, payment, notes, trocoPaidWith, trocoAmount,
     deliveryFeeText: feeCtl.feeText(),
+    website: document.getElementById("checkout-website").value,
   };
 
   /* Manda o pedido para o servidor (para o agente de impressão térmica
@@ -519,6 +531,7 @@ function sendToWhatsApp(cart, subtotal, feeCtl) {
    * internet no momento, servidor fora do ar), o pedido continua indo
    * pelo WhatsApp normalmente — só não vai sair impresso sozinho. */
   const orderPromise = cartRegisterOrder(cart, checkout);
+  window.reiTrack?.("pedido_enviado");
 
   const message = cartOrderMessage(cart, total, checkout);
   const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;

@@ -18,13 +18,16 @@ Variáveis de ambiente usadas em produção (configure-as no Render):
 - PORT            -> porta em que o servidor escuta (o Render define sozinho)
 - FLASK_DEBUG     -> "1" para ligar o modo debug (deixe desligado em produção)
 - NEIGHBORHOOD_FEES -> taxas fixas de entrega por zona (veja delivery_fee.py)
+- SITE_URL        -> endereço público do site (só se usar domínio próprio)
+- GA_MEASUREMENT_ID -> código G-... do Google Analytics (sem ele, não há medição)
 """
 
-from flask import Flask, jsonify, request, render_template, session, redirect, url_for, g
+from flask import Flask, Response, abort, jsonify, request, render_template, send_file, send_from_directory, session, redirect, url_for, g
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import date, datetime, timedelta
 from functools import wraps
 import os
+import re
 import uuid
 import hashlib
 import hmac
@@ -39,6 +42,7 @@ from urllib.parse import urlsplit
 
 import db
 import delivery_fee
+import fotos
 import print_format
 
 # Avisos push (o celular do entregador recebe "pedido pronto" mesmo com o
@@ -127,14 +131,61 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 def serve_upload(filename):
     """Serve as fotos: primeiro do disco persistente e, se não achar, das
     fotos que já vêm junto com o projeto (as antigas continuam funcionando)."""
-    from flask import send_from_directory
     path = os.path.join(UPLOAD_FOLDER, filename)
     if os.path.isfile(path):
         return send_from_directory(UPLOAD_FOLDER, filename)
     return send_from_directory(BUNDLED_UPLOAD_FOLDER, filename)
 
 
+FOTOS_CACHE_FOLDER = os.path.join(db.DATA_DIR, "fotos-cache")
+
+
+def _upload_path(filename):
+    for folder in (UPLOAD_FOLDER, BUNDLED_UPLOAD_FOLDER):
+        path = os.path.join(folder, filename)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+@app.route("/foto/<int:width>/<filename>")
+def serve_light_photo(width, filename):
+    """Cópia leve (WebP/JPG) de uma foto do cardápio. Se não der para gerar,
+    manda para a foto original."""
+    parts = fotos.split_name(filename)
+    if parts is None or width not in fotos.WIDTHS:
+        abort(404)
+    source, output = parts
+    path = _upload_path(source)
+    if path is None:
+        abort(404)
+    light = fotos.light_copy(path, FOTOS_CACHE_FOLDER, width, output)
+    if light is None:
+        return redirect(url_for("serve_upload", filename=source))
+    # Cada foto enviada ganha um nome novo, então o navegador pode guardar.
+    return send_file(light, mimetype="image/webp" if output == "webp" else "image/jpeg", max_age=30 * 86400)
+
+
+def _prepare_light_photos():
+    """Gera as cópias das fotos em uso logo após o deploy, em segundo plano,
+    para o primeiro cliente não esperar."""
+    try:
+        data = db.load_data(include_sales=False)
+        wanted = [(data["store"].get("logo"), 640), (data["today_post"].get("image"), 1200)]
+        wanted += [(i.get("image"), 640) for i in data["promotions"] + data["items"]]
+        for url, width in wanted:
+            source = os.path.basename(str(url or ""))
+            path = _upload_path(source) if fotos.split_name(f"{source}.webp") else None
+            if path:
+                fotos.light_copy(path, FOTOS_CACHE_FOLDER, width, "webp")
+    except Exception as exc:  # noqa: BLE001
+        print(f"AVISO: preparo das fotos leves interrompido: {exc!r}")
+
+
 db.init_db()
+
+if os.environ.get("RENDER"):
+    threading.Thread(target=_prepare_light_photos, daemon=True).start()
 
 # Senhas de turno em texto puro (data.json antigo / bancos antigos) viram hash
 # aqui, uma vez, no arranque. Se falhar, o app continua subindo: o login ainda
@@ -629,13 +680,26 @@ def _api_general_rate_limit():
 # log "CSP_REPORT"). script-src sem 'unsafe-inline' de propósito: assim os
 # <script> inline de produto.html/promocao.html aparecem nos relatórios.
 # worker-src blob: é o Worker do live.js (relógio da cozinha em 2º plano).
+
+# Google Analytics: só existe se GA_MEASUREMENT_ID estiver definido, e só
+# carrega no navegador de quem aceitar os cookies (static/privacy.js).
+GA_MEASUREMENT_ID = os.environ.get("GA_MEASUREMENT_ID", "").strip().upper()
+if GA_MEASUREMENT_ID and not re.fullmatch(r"G-[A-Z0-9]{4,20}", GA_MEASUREMENT_ID):
+    print("AVISO: GA_MEASUREMENT_ID inválido (o formato é G-XXXXXXXXXX) — medição desligada.")
+    GA_MEASUREMENT_ID = ""
+_GA_SCRIPT = " https://www.googletagmanager.com" if GA_MEASUREMENT_ID else ""
+_GA_SEND = " https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com" if GA_MEASUREMENT_ID else ""
+
+NOINDEX_PREFIXES = ("/admin", "/dev", "/cozinha", "/funcionarios", "/entregador",
+                    "/pedido/", "/meus-pedidos", "/carrinho")
+
 CSP_REPORT_ONLY = "; ".join([
     "default-src 'self'",
-    "script-src 'self'",
+    "script-src 'self'" + _GA_SCRIPT,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data: blob:",
-    "connect-src 'self'",
+    "img-src 'self' data: blob:" + _GA_SEND,
+    "connect-src 'self'" + _GA_SEND,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "media-src 'self'",
@@ -654,6 +718,13 @@ def _security_headers(response):
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     if response.mimetype == "text/html":
         response.headers.setdefault("Content-Security-Policy-Report-Only", CSP_REPORT_ONLY)
+    # O Render já manda http:// para https://; com isto o navegador nem tenta
+    # mais a versão sem cifra. Só em produção, para não afetar testes locais.
+    if os.environ.get("RENDER"):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    # Telas internas e páginas pessoais (pedido, carrinho) fora do Google.
+    if request.path.startswith(NOINDEX_PREFIXES):
+        response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
     return response
 
 
@@ -669,9 +740,148 @@ def csp_report():
 
 # ---------- páginas ----------
 
+SITE_NAME = "Rei Pizzaria"
+LEGAL_UPDATED = "16 de dezembro de 2026"
+
+
+def _site_url():
+    """Endereço público, sem barra no fim (links para o Google e redes)."""
+    explicit = os.environ.get("SITE_URL", "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    host = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+    return f"https://{host}" if host else request.url_root.rstrip("/")
+
+
+def _light_photo_url(url, width, output="webp"):
+    """/static/uploads/x.jpg -> /foto/640/x.jpg.webp (outros endereços ficam iguais)."""
+    prefix = "/static/uploads/"
+    url = str(url or "")
+    name = url[len(prefix):] if url.startswith(prefix) else ""
+    if not fotos.split_name(f"{name}.{output}"):
+        return url
+    return url_for("serve_light_photo", width=width, filename=f"{name}.{output}")
+
+
+def _whatsapp_number(store):
+    """Número para o link wa.me, que exige o código do país. Se o admin
+    digitou só o número local, completa com 55 e o DDD 21 (Rio)."""
+    digits = re.sub(r"\D", "", str(store.get("whatsapp_number") or ""))
+    if len(digits) in (8, 9):
+        return "5521" + digits
+    if len(digits) in (10, 11):
+        return "55" + digits
+    return digits
+
+
+def _pretty_name(name):
+    """'BANANA COM CANELA' -> 'Banana com Canela' (só para títulos)."""
+    name = " ".join(str(name or "").split())
+    letters = [c for c in name if c.isalpha()]
+    if sum(c.isupper() for c in letters) < len(letters) / 2:
+        return name
+    small = {"de", "da", "do", "com", "e", "ao"}
+    words = name.lower().split(" ")
+    return " ".join(w if i and w in small else w.capitalize() for i, w in enumerate(words))
+
+
+def _money(value):
+    return f"R$ {float(value or 0):.2f}".replace(".", ",")
+
+
+def _seo(title, description, path, image=None, image_alt=None):
+    base = _site_url()
+    return {
+        "title": title,
+        "description": description,
+        "url": base + path,
+        "image": base + (image or "/static/compartilhar.jpg"),
+        "image_alt": image_alt or "Pizza e logo da Rei Pizzaria",
+        "default_image": not image,
+    }
+
+
+def _share_image(url):
+    light = _light_photo_url(url, 1200, "jpg")
+    return light if light.startswith("/") else None
+
+
+@app.context_processor
+def _template_globals():
+    return {"site_name": SITE_NAME, "ga_id": GA_MEASUREMENT_ID, "light_photo": _light_photo_url}
+
+
 @app.route("/")
 def cliente():
-    return render_template("cliente.html")
+    data = db.load_data(include_sales=False)
+    return render_template("cliente.html", store=data["store"], post=data["today_post"], seo=_seo(
+        "Rei Pizzaria | Pizza, salgados e delivery em Ramos, RJ",
+        "Peça pizza, salgados, bebidas e sobremesas da Rei Pizzaria, no Rio de Janeiro. "
+        "Veja o cardápio com preços e faça seu pedido online, para entrega ou retirada.", "/"))
+
+
+@app.route("/privacidade")
+def privacidade():
+    return _legal_page("privacidade.html", "Política de Privacidade · Rei Pizzaria",
+                       "Quais dados a Rei Pizzaria usa para receber e entregar seu pedido, e como pedir a exclusão.")
+
+
+@app.route("/termos")
+def termos():
+    return _legal_page("termos.html", "Termos e Condições · Rei Pizzaria",
+                       "Regras de pedido, entrega, pagamento e cancelamento da Rei Pizzaria.")
+
+
+def _zone_label(name):
+    """As zonas são guardadas sem acento; devolve o nome como se escreve."""
+    written = {delivery_fee.normalize_address(n): n for n, _ in delivery_fee._DEFAULT_NEIGHBORHOOD_FEES}
+    return _pretty_name(written.get(name, name).upper())
+
+
+def _legal_page(template, title, description):
+    store = db.load_data(include_sales=False)["store"]
+    zones = [(_zone_label(name), _money(fee)) for name, fee in delivery_fee.NEIGHBORHOOD_FEES]
+    return render_template(template, store=store, whatsapp=_whatsapp_number(store), updated=LEGAL_UPDATED,
+                           min_order=_money(store.get("min_order")), zones=zones,
+                           seo=_seo(title, description, request.path))
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(app.static_folder, "favicon.ico", max_age=7 * 86400)
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    # /api/ não entra aqui: o Google precisa de /api/data para ver o cardápio.
+    # /pedido, /carrinho e /meus-pedidos já saem do Google pelo X-Robots-Tag.
+    blocked = ("/admin", "/dev", "/cozinha", "/funcionarios", "/entregador")
+    lines = ["User-agent: *", *(f"Disallow: {path}" for path in blocked), "Allow: /", "",
+             f"Sitemap: {_site_url()}/sitemap.xml", ""]
+    return Response("\n".join(lines), mimetype="text/plain")
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    data = db.load_data(include_sales=False)
+    paths = ["/"]
+    paths += [f"/promocao/{int(p['id'])}" for p in data["promotions"]]
+    paths += [f"/produto/{int(i['id'])}" for i in data["items"]]
+    paths += ["/privacidade", "/termos"]
+    base = _site_url()
+    urls = "".join(f"  <url><loc>{base}{path}</loc></url>\n" for path in paths)
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+           f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n')
+    return Response(xml, mimetype="application/xml")
+
+
+@app.errorhandler(404)
+def page_not_found(error):
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "error": "Endereço não encontrado."}), 404
+    if request.path.startswith(("/static/", "/foto/")):
+        return Response("Arquivo não encontrado.", status=404, mimetype="text/plain")
+    return render_template("404.html"), 404
 
 
 @app.route("/admin/login", methods=["GET"])
@@ -852,8 +1062,19 @@ def produto(item_id):
     data = db.load_data(include_sales=False)
     item = next((i for i in data["items"] if int(i["id"]) == item_id), None)
     if not item:
-        return redirect(url_for("cliente"))
-    return render_template("produto.html", item_id=item_id)
+        abort(404)
+    name = _pretty_name(item["name"])
+    if item.get("category") == "pizza" and "pizza" not in name.lower():
+        name = f"Pizza {name}"
+    price = float(item.get("price") or 0)
+    details = str(item.get("description") or "").strip()
+    description = f"Peça {name} na Rei Pizzaria, no Rio de Janeiro."
+    if price > 0:
+        description += f" {'A partir de' if item.get('category') == 'pizza' else 'Por'} {_money(price)}."
+    description += f" {details}" if details else " Pedido online, para entrega ou retirada."
+    return render_template("produto.html", item_id=item_id, seo=_seo(
+        f"{name} · Rei Pizzaria", description[:300], f"/produto/{item_id}",
+        _share_image(item.get("image")), name))
 
 
 @app.route("/promocao/<int:promo_id>")
@@ -861,8 +1082,13 @@ def promocao(promo_id):
     data = db.load_data(include_sales=False)
     promo = next((p for p in data["promotions"] if int(p["id"]) == promo_id), None)
     if not promo:
-        return redirect(url_for("cliente"))
-    return render_template("promocao.html", promo_id=promo_id)
+        abort(404)
+    name = _pretty_name(promo["name"])
+    details = str(promo.get("description") or "").strip()
+    description = f"{name} por {_money(promo.get('price'))} na Rei Pizzaria. {details}".strip()
+    return render_template("promocao.html", promo_id=promo_id, seo=_seo(
+        f"{name} · Rei Pizzaria", description[:300], f"/promocao/{promo_id}",
+        _share_image(promo.get("image")), name))
 
 
 @app.route("/carrinho")
@@ -880,6 +1106,7 @@ def get_data():
     sync_store_session_now(data["store"])
     # O token do agente de impressão é uma senha: nunca vai para o público.
     public_store = {k: v for k, v in data["store"].items() if k != "print_agent_token"}
+    public_store["whatsapp_number"] = _whatsapp_number(public_store)
     public = {
         "store": public_store,
         "today_post": data["today_post"],
@@ -903,7 +1130,7 @@ def get_item(item_id):
         "item": item,
         "pizza_sizes": data["pizza_sizes"] if item.get("category") == "pizza" else [],
         "store": {
-            "whatsapp_number": data["store"].get("whatsapp_number", ""),
+            "whatsapp_number": _whatsapp_number(data["store"]),
             "bordas": data["store"].get("bordas", []),
         },
     })
@@ -921,7 +1148,7 @@ def get_promotion(promo_id):
         "promotion": promo,
         "items": data["items"],
         "store": {
-            "whatsapp_number": data["store"].get("whatsapp_number", ""),
+            "whatsapp_number": _whatsapp_number(data["store"]),
             "bordas": data["store"].get("bordas", []),
         },
     })
@@ -1115,7 +1342,40 @@ def create_order():
     WhatsApp, só para que o agente de impressão da pizzaria possa
     imprimir o ticket. Não precisa de login — é o mesmo pedido que o
     cliente já vai mandar por WhatsApp de qualquer forma."""
-    return _create_order(request.get_json(silent=True) or {})
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"ok": False, "error": "Pedido inválido."}), 400
+    error = _contact_error(body)
+    if error:
+        return jsonify({"ok": False, "error": error}), 400
+    # Além do limite por IP: o mesmo telefone não manda pedidos sem parar.
+    phone = re.sub(r"\D", "", str(body.get("customer_phone")))[-11:]
+    if _rate_limited(f"order_phone:{phone}", ORDERS_PER_PHONE, 600):
+        return jsonify({"ok": False, "error": "Muitos pedidos seguidos com este telefone. Espere alguns minutos ou fale com a pizzaria."}), 429
+    return _create_order(body)
+
+
+ORDERS_PER_PHONE = 6    # por 10 minutos
+
+
+def _contact_error(body):
+    """Confere os dados de contato do cliente. Mesmas regras de
+    cartContactError (static/cart.js). "website" é um campo escondido que
+    uma pessoa nunca vê: preenchido = robô de spam."""
+    if body.get("website"):
+        app.logger.warning("ORDER_SPAM honeypot")
+        return "Não foi possível enviar o pedido."
+    name = str(body.get("customer_name") or "").strip()
+    if sum(c.isalpha() for c in name) < 2 or re.search(r"https?:|www\.", name, re.I):
+        return "Digite seu nome para confirmar o pedido."
+    digits = re.sub(r"\D", "", str(body.get("customer_phone") or ""))
+    if len(digits) > 11 and digits.startswith("55"):
+        digits = digits[2:]
+    if not 8 <= len(digits) <= 11 or len(set(digits)) == 1:
+        return "Confira seu telefone: digite o DDD e o número, por exemplo (21) 99999-9999."
+    if str(body.get("delivery_type") or "") == "Entrega (delivery)" and len(str(body.get("address") or "").strip()) < 5:
+        return "Digite o endereço de entrega."
+    return None
 
 
 def _create_order(body, staff=None):
@@ -1743,7 +2003,6 @@ def _notify_courier_ready(order):
 def courier_service_worker():
     """O service worker precisa ser servido da raiz do site para poder
     receber os avisos mesmo com a página fechada."""
-    from flask import send_from_directory
     response = send_from_directory(os.path.join(BASE_PATH, "static"), "entregador-sw.js", mimetype="application/javascript")
     response.headers["Cache-Control"] = "no-cache"
     response.headers["Service-Worker-Allowed"] = "/"

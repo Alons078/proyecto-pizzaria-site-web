@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="96x96" href="/static/favicon-96.png">
+{% include '_seo.html' %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css?v=20261216d">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand"><a href="/"><span>Rei Pizzaria</span></a></div>
+</header>
+
+<main class="legal-page">
+  <a href="/" class="product-back">← Voltar ao cardápio</a>
+  <h1>Termos e Condições</h1>
+  <p class="legal-date">Atualizados em {{ updated }}</p>
+
+  <p>Estas são as regras para fazer pedidos no site da Rei Pizzaria. Ao confirmar um pedido, você concorda com elas.</p>
+
+  <h2>Pedidos</h2>
+  <ul>
+    <li>Os pedidos são aceitos no horário de funcionamento{% if store.hours %}, das {{ store.hours.open }} às {{ store.hours.close }}{% endif %}. O horário pode mudar, e o topo do site mostra se a loja está aberta.</li>
+    {% if store.min_order %}<li>O pedido mínimo é de {{ min_order }}, sem contar a taxa de entrega.</li>{% endif %}
+    <li>Informe nome, telefone e endereço corretos. Com dados errados, talvez não seja possível entregar.</li>
+    <li>O pedido é enviado pelo site e também pelo WhatsApp. Se houver dúvida, a pizzaria entra em contato.</li>
+  </ul>
+
+  <h2>Preços e disponibilidade</h2>
+  <p>Vale o preço mostrado no momento do pedido. Produtos podem esgotar; nesse caso, combinamos com você uma troca ou o cancelamento. As fotos são ilustrativas.</p>
+
+  <h2>Entrega e retirada</h2>
+  <ul>
+    {% for name, fee in zones %}<li>{{ name }}: taxa de {{ fee }}.</li>
+    {% endfor %}<li>Outros endereços: a entrega e a taxa são combinadas pelo WhatsApp.</li>
+    {% if store.delivery_time %}<li>O prazo estimado é de {{ store.delivery_time }} e pode variar com o movimento, o trânsito e o clima.</li>{% endif %}
+    <li>Você também pode retirar o pedido{% if store.address %} em {{ store.address }}{% else %} na loja{% endif %}.</li>
+  </ul>
+
+  <h2>Pagamento</h2>
+  <p>Aceitamos dinheiro, cartão e Pix na maquininha, na entrega ou na retirada. Para pagar em dinheiro, informe se precisa de troco.</p>
+
+  <h2>Cancelamento e problemas com o pedido</h2>
+  <p>Você pode cancelar em <a href="/meus-pedidos">Meus pedidos</a> enquanto a cozinha não tiver começado o preparo. Depois disso, fale com a pizzaria. Se algo vier errado, avise assim que receber{% if whatsapp %} pelo <a href="https://wa.me/{{ whatsapp }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}. Seus direitos pelo Código de Defesa do Consumidor continuam garantidos.</p>
+
+  <h2>Alergias e bebidas alcoólicas</h2>
+  <ul>
+    <li>Se você tem alergia ou restrição alimentar, confirme os ingredientes com a pizzaria antes de pedir.</li>
+    <li>A venda de bebidas alcoólicas é proibida para menores de 18 anos. Podemos pedir um documento na entrega.</li>
+  </ul>
+
+  <h2>Seus dados</h2>
+  <p>O uso dos seus dados está explicado na <a href="/privacidade">Política de Privacidade</a>.</p>
+</main>
+
+{% include '_rodape.html' %}
+{% include '_aviso_cookies.html' %}
+{% include '_medicao.html' %}
+</body>
+</html>

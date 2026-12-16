@@ -1,4 +1,4 @@
-# Rey Pizzaria — sitio de pedidos
+# Rei Pizzaria — sitio de pedidos
 
 Sitio web de la pizzería: menú público, carrito con envío del pedido por WhatsApp, seguimiento del pedido, panel de administración, cocina, empleados y página del repartidor. Flask + SQLite, pensado para correr barato en Render (0.5 CPU / 512 MB) y aguantar picos de clientes.
 
@@ -15,12 +15,15 @@ Sitio web de la pizzería: menú público, carrito con envío del pedido por Wha
 | `/cozinha` | Cocina | Pedidos en curso |
 | `/entregador` | Repartidor | Pedidos listos y en ruta, avisos push |
 | `/dev` | Desarrollador | Avisos para el administrador |
+| `/privacidade`, `/termos` | Clientes | Política de privacidad y términos |
+| `/sitemap.xml`, `/robots.txt` | Google | Se generan solos a partir del menú |
 
 ## Estructura
 
 ```
 app.py            Rutas, seguridad, reglas de pedido y precios
 db.py             SQLite: esquema, lectura y escritura
+fotos.py          Copias livianas (WebP) de las fotos; las originales no se tocan
 delivery_fee.py   Tasa de entrega fija por barrio
 print_format.py   Formato del ticket para la impresora térmica
 static/           JS, CSS, íconos y fotos incluidas en el repo (static/uploads)
@@ -50,6 +53,8 @@ Sin `DATA_DIR`, la base (`pizzaria.db`) y las fotos subidas quedan dentro del pr
 | `PRICE_ENFORCE` | No | `1` hace valer el precio recalculado por el servidor. Sin definir, solo registra diferencias (`PRICE_DIFF`, `PRICE_UNSURE`, `PRICE_CHECK`) y vale el precio del navegador. |
 | `SESSION_COOKIE_SECURE` | No | Fuerza `1`/`0`. Por defecto es `1` cuando corre en Render. |
 | `NEIGHBORHOOD_FEES` | No | Tasas por barrio en JSON, por ejemplo `{"piscinão de ramos": 3, "ramos": 10}` (es el valor por defecto). |
+| `SITE_URL` | Solo con dominio propio | Dirección pública del sitio, por ejemplo `https://midominio.com`. Se usa en el sitemap y al compartir. |
+| `GA_MEASUREMENT_ID` | No | Código `G-...` de Google Analytics. Sin él no hay medición; con él, solo carga si el cliente acepta las cookies. |
 | `VAPID_SUBJECT` | No | Contacto para los avisos push. Las claves VAPID se generan solas y se guardan en la base. |
 | `API_RATE_LIMIT_MAX`, `API_RATE_LIMIT_WINDOW_S` | No | Límite general de la API por IP (por defecto 180 peticiones por 60 s). |
 | `FLASK_DEBUG`, `PORT` | No | Solo para ejecutar en local. |
@@ -70,6 +75,8 @@ Render define `RENDER` y `RENDER_EXTERNAL_HOSTNAME` automáticamente.
 - **Contraseñas de turno**: se guardan con hash. Las antiguas en texto plano se migran al arrancar. Para cambiar una, edita el turno en `/admin`.
 - **Encabezados**: `nosniff`, `X-Frame-Options`, `Referrer-Policy` y una CSP en modo *Report-Only* (los avisos aparecen como `CSP_REPORT` en el log; hay scripts en línea en las páginas de producto y promoción).
 - **Imágenes**: solo PNG, JPG, WEBP o GIF, verificadas por su contenido real. Máximo 8 MB.
+- **Fotos livianas**: `/foto/<ancho>/<archivo>.webp` crea la copia la primera vez y la guarda en `DATA_DIR/fotos-cache`. Borrar esa carpeta es seguro.
+- **Antispam de pedidos**: campo oculto, validación de nombre y teléfono, y límites por IP y por teléfono.
 - **Caché de JS**: cuando cambies `static/entregador.js` (o los JS del admin), sube el número `?v=` en su `<script>` dentro de `templates/`, para que los celulares no usen la versión vieja.
 - **Impresora térmica**: un programa aparte consulta `GET /api/pedidos/pendentes` con el encabezado `X-Print-Token` (el token se genera en `/admin`; el programa de impresión corre en el computador de la pizzería y no está en este repo).
 - **Respaldos del menú**: el servidor guarda copias del cardápio y el admin puede restaurar los productos que falten.

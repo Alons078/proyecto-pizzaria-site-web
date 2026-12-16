@@ -13,7 +13,7 @@ class CourierUpcomingTest(AppTestCase):
         line = {"type": "item", "id": self.drink["id"], "sel": {}, "qty": 5, "pizza_count": 0}
         p = self.app.price_line(line, self.data)
         line.update(unit_price=p["price"], name=p["name"])
-        r = self.client().post("/api/pedidos", json={"items": [line], "customer_name": "Ana", "customer_phone": "1",
+        r = self.client().post("/api/pedidos", json={"items": [line], "customer_name": "Ana", "customer_phone": "21988887777",
                                                      "delivery_type": "Retirada no local", "payment_method": "Pix"})
         oid = r.get_json()["order_id"]
         if delivery:

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="96x96" href="/static/favicon-96.png">
+{% include '_seo.html' %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css?v=20261216d">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand"><a href="/"><span>Rei Pizzaria</span></a></div>
+</header>
+
+<main class="legal-page">
+  <a href="/" class="product-back">← Voltar ao cardápio</a>
+  <h1>Política de Privacidade</h1>
+  <p class="legal-date">Atualizada em {{ updated }}</p>
+
+  <p>Esta página explica quais dados a Rei Pizzaria usa quando você faz um pedido neste site, para que servem e como você pode pedir acesso, correção ou exclusão, conforme a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018).</p>
+
+  <h2>Quem cuida dos seus dados</h2>
+  <p>Rei Pizzaria{% if store.address %}, {{ store.address }}{% endif %}.{% if whatsapp %} Contato: <a href="https://wa.me/{{ whatsapp }}" target="_blank" rel="noopener">WhatsApp da pizzaria</a>.{% endif %}</p>
+
+  <h2>Dados que pedimos no pedido</h2>
+  <ul>
+    <li>Nome e telefone, para identificar o pedido e falar com você.</li>
+    <li>Endereço, só quando você escolhe entrega. A taxa é definida pela zona informada; não usamos a sua localização.</li>
+    <li>Itens, observações, forma de pagamento e valor para troco.</li>
+  </ul>
+  <p>Não pedimos nem guardamos dados de cartão: o pagamento é feito na entrega ou na retirada.</p>
+
+  <h2>O que fica no seu aparelho</h2>
+  <p>O navegador guarda o seu carrinho, os códigos dos pedidos feitos neste aparelho, a conversa com o assistente e a sua escolha sobre cookies. Isso é necessário para o site funcionar, e você pode apagar nas configurações do navegador.</p>
+
+  <h2>Cookies de medição</h2>
+  {% if ga_id %}<p>Se você aceitar, usamos o Google Analytics para contar visitas e entender quais páginas são mais usadas. Ele usa cookies e pode tratar dados fora do Brasil. Não enviamos seu nome, telefone, endereço nem o código do pedido. Sem o seu aceite, ele não é carregado.</p>
+  <p><button type="button" class="privacy-btn" id="privacy-reset-btn">Mudar minha escolha</button></p>
+  {% else %}<p>No momento não usamos cookies de medição nem de propaganda.</p>{% endif %}
+
+  <h2>Com quem os dados são compartilhados</h2>
+  <ul>
+    <li>Equipe da pizzaria e entregador, para preparar e entregar o pedido.</li>
+    <li>WhatsApp, quando você envia o pedido por ele.</li>
+    <li>Render, empresa que hospeda o site e o banco de dados, com servidores nos Estados Unidos.</li>
+    <li>Google Fonts, que fornece as letras do site e recebe o endereço IP do seu aparelho.</li>
+  </ul>
+  <p>Não vendemos os seus dados nem os usamos para propaganda de terceiros.</p>
+
+  <h2>Por quanto tempo guardamos</h2>
+  <p>Os pedidos ficam no histórico da pizzaria para atendimento e controle de vendas. Você pode pedir a exclusão a qualquer momento; manteremos apenas o que a lei exigir.</p>
+
+  <h2>Seus direitos</h2>
+  <p>Você pode confirmar se temos dados seus, pedir uma cópia, corrigir, excluir ou retirar um consentimento. {% if whatsapp %}Para isso, fale com a gente pelo <a href="https://wa.me/{{ whatsapp }}" target="_blank" rel="noopener">WhatsApp</a>.{% else %}Para isso, fale com a pizzaria.{% endif %} Você também pode recorrer à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+
+  <p>Veja também os <a href="/termos">Termos e Condições</a>.</p>
+</main>
+
+{% include '_rodape.html' %}
+{% include '_aviso_cookies.html' %}
+{% include '_medicao.html' %}
+</body>
+</html>

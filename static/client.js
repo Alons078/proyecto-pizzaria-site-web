@@ -29,12 +29,12 @@ function render(data) {
 
   if (store.logo) {
     const headerLogo = document.getElementById("brand-logo");
-    headerLogo.src = store.logo;
+    headerLogo.src = fotoLeve(store.logo, 640);
     headerLogo.style.display = "block";
     document.getElementById("brand-name").style.display = "none";
 
     const bigLogo = document.getElementById("logo-big");
-    bigLogo.src = store.logo;
+    bigLogo.src = fotoLeve(store.logo, 640);
     bigLogo.style.display = "block";
   }
 
@@ -52,7 +52,7 @@ function render(data) {
   document.getElementById("post-text").textContent = today_post.text;
   const postImage = document.getElementById("post-image");
   if (today_post.image) {
-    postImage.innerHTML = `<img src="${escapeHTML(today_post.image)}" alt="${escapeHTML(today_post.title)}">`;
+    postImage.innerHTML = `<img src="${escapeHTML(fotoLeve(today_post.image, 1200))}" alt="${escapeHTML(today_post.title)}">`;
   } else {
     postImage.innerHTML = `<span>espaço para foto do dia</span>`;
   }
@@ -129,6 +129,7 @@ function fillPromoBanner(promotions) {
     return;
   }
   textEl.textContent = `${first.name} — ${formatPrice(first.price)}`;
+  document.getElementById("promo-banner-link").href = `/promocao/${first.id}`;
   banner.style.display = "block";
 }
 
@@ -148,7 +149,7 @@ function fillMaisPedidos(items, pizzaSizes) {
   row.innerHTML = featured.map((item, index) => `
     <a class="highlight-card reveal${item.available === false ? " is-sold-out" : ""}" href="/produto/${escapeHTML(item.id)}" style="transition-delay:${Math.min(index, 8) * 70}ms">
       <div class="thumb">
-        ${item.image ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">` : placeholderIcon(item.category)}
+        ${item.image ? `<img src="${escapeHTML(fotoLeve(item.image, 640))}" alt="${escapeHTML(item.name)}" loading="lazy" decoding="async">` : placeholderIcon(item.category)}
         ${item.available === false ? `<span class="sold-out-badge">Esgotado</span>` : ""}
       </div>
       <div class="name">${escapeHTML(item.name)}</div>
@@ -221,7 +222,7 @@ function fillGrid(elementId, list, pizzaSizes, compact = false) {
       <div class="image-slot small">
         ${
           item.image
-            ? `<img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}">`
+            ? `<img src="${escapeHTML(fotoLeve(item.image, 640))}" alt="${escapeHTML(item.name)}" loading="lazy" decoding="async">`
             : placeholderIcon(item.category)
         }
         ${soldOut ? `<span class="sold-out-badge">Esgotado</span>` : ""}
@@ -261,7 +262,7 @@ function fillPromotions(promotions, items) {
   section.style.display = "block";
   grid.innerHTML = promotions.map((promo, promoIndex) => `
     <a class="promo-card reveal" style="transition-delay:${Math.min(promoIndex, 8) * 70}ms" href="/promocao/${escapeHTML(promo.id)}">
-      <div class="image-slot small">${promo.image ? `<img src="${escapeHTML(promo.image)}" alt="${escapeHTML(promo.name)}">` : placeholderIcon("pizza")}</div>
+      <div class="image-slot small">${promo.image ? `<img src="${escapeHTML(fotoLeve(promo.image, 640))}" alt="${escapeHTML(promo.name)}" loading="lazy" decoding="async">` : placeholderIcon("pizza")}</div>
       <div class="name">${escapeHTML(promo.name)}</div>
       ${promo.description ? `<div class="description">${escapeHTML(promo.description)}</div>` : ""}
       ${promoSizesLabel(promo) ? `<div class="promo-sizes">${escapeHTML(promoSizesLabel(promo))}</div>` : ""}

@@ -74,7 +74,7 @@ function render(order) {
   if (cancelBtn) cancelBtn.addEventListener("click", cancelOrder);
 
   // Título da aba com a etapa atual + vibração leve quando muda de etapa.
-  document.title = `${headline(order).replace(/[!.]$/, "")} · Rey Pizzaria`;
+  document.title = `${headline(order).replace(/[!.]$/, "")} · Rei Pizzaria`;
   const advanced = lastStage !== null && lastStage !== order.stage;
   if (advanced && navigator.vibrate) navigator.vibrate([200, 100, 200]);
   // Dá um "pulinho" na bolinha da etapa nova, pra chamar atenção de que o

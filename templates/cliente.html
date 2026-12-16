@@ -3,10 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<link rel="icon" type="image/png" href="/static/entregador-icon-192.png">
-<title>Rei Pizzaria</title>
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="96x96" href="/static/favicon-96.png">
+{% include '_seo.html' %}
+{% if store.logo %}<link rel="preload" as="image" href="{{ light_photo(store.logo, 640) }}" fetchpriority="high">{% endif %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261206j">
+<link rel="stylesheet" href="/static/style.css?v=20261216d">
 </head>
 <body>
 
@@ -18,8 +22,8 @@
 
 <header class="top">
   <div class="brand">
-    <img class="brand-logo" id="brand-logo" alt="Rey Pizzaria" style="display:none;">
-    <span id="brand-name">Rei Pizzaria</span>
+    <img class="brand-logo" id="brand-logo" alt="Rei Pizzaria"{% if store.logo %} src="{{ light_photo(store.logo, 640) }}"{% else %} style="display:none;"{% endif %}>
+    <span id="brand-name"{% if store.logo %} style="display:none;"{% endif %}>Rei Pizzaria</span>
   </div>
   <div id="sign" class="sign">
     <span class="dot"></span>
@@ -32,10 +36,10 @@
 </header>
 
 <div class="promo-banner" id="promo-banner" style="display:none;">
-  <div class="promo-banner-inner">
+  <a class="promo-banner-inner" id="promo-banner-link" href="#promos-section">
     <span class="txt" id="promo-banner-text"></span>
     <span class="cta">Aproveite →</span>
-  </div>
+  </a>
 </div>
 
 <nav class="cat-nav" id="cat-nav">
@@ -47,12 +51,13 @@
 </nav>
 
 <main class="hero">
-  <img class="logo-big" id="logo-big" alt="Rey Pizzaria" style="display:none;">
+  <img class="logo-big" id="logo-big" alt="Logo da Rei Pizzaria" width="220" height="220"{% if store.logo %} src="{{ light_photo(store.logo, 640) }}" fetchpriority="high"{% else %} style="display:none;"{% endif %}>
   <p class="eyebrow" id="post-eyebrow">post de hoje</p>
-  <h1 id="post-title">—</h1>
-  <p class="lead" id="post-text"></p>
+  <h1 id="post-title">{{ post.title or "Rei Pizzaria" }}</h1>
+  <a class="main-cta" id="hero-cta" href="#pizzas-section">Ver cardápio e pedir</a>
+  <p class="lead" id="post-text">{{ post.text }}</p>
   <div class="image-slot" id="post-image">
-    <span>espaço para foto do dia</span>
+    {% if post.image %}<img src="{{ light_photo(post.image, 1200) }}" alt="{{ post.title }}">{% else %}<span>espaço para foto do dia</span>{% endif %}
   </div>
 
   <div class="wrap" style="padding:0;">
@@ -86,52 +91,14 @@
   </div>
 </main>
 
-<footer class="foot">
-  <span id="foot-hours">18h – 2.00h</span>
-  <span id="foot-address"></span>
-</footer>
+{% include '_rodape.html' %}
+{% include '_aviso_cookies.html' %}
 
-<div class="privacy-banner" id="privacy-banner" style="display:none;">
-  <div class="privacy-banner-inner">
-    <p class="privacy-banner-text">
-      Usamos alguns dos seus dados só para o pedido funcionar direito.
-      <button type="button" class="privacy-link-btn" id="privacy-read-btn">Leia aqui</button>
-    </p>
-    <div class="privacy-banner-actions">
-      <button type="button" class="privacy-btn privacy-btn-reject" id="privacy-reject-btn">Rejeitar</button>
-      <button type="button" class="privacy-btn privacy-btn-accept" id="privacy-accept-btn">Aceitar</button>
-    </div>
-  </div>
-</div>
-
-<div class="privacy-modal-overlay" id="privacy-modal-overlay" style="display:none;">
-  <div class="privacy-modal" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title">
-    <button type="button" class="privacy-modal-close" id="privacy-modal-close-btn" aria-label="Fechar">×</button>
-    <h2 id="privacy-modal-title">Seus dados neste site</h2>
-
-    <h3>O que fica salvo no seu navegador</h3>
-    <p>O conteúdo do seu carrinho e os códigos dos pedidos que você faz ficam guardados só no seu próprio celular ou computador (não em um servidor da pizzaria) — assim você não perde o que escolheu ao navegar entre as páginas, e consegue acompanhar seus pedidos depois em "Meus pedidos".</p>
-
-    <h3>O que pedimos quando você fecha um pedido</h3>
-    <p>Nome, telefone, endereço de entrega (quando for o caso) e forma de pagamento. Se você escolhe entrega, o endereço também é usado para calcular a taxa de entrega pela distância.</p>
-
-    <h3>Para que servem esses dados</h3>
-    <p>Só para preparar, confirmar e entregar o seu pedido, e para a pizzaria poder falar com você pelo WhatsApp sobre ele. Não usamos esses dados para anúncios nem os vendemos a terceiros, e eles ficam guardados apenas pelo tempo necessário para atender o seu pedido.</p>
-
-    <p class="field-hint">Ao continuar navegando ou fazer um pedido, você concorda com esse uso. Você pode rejeitar abaixo, mas para concluir um pedido sempre vamos pedir os dados de contato e entrega, já que são necessários para ele chegar até você.</p>
-
-    <div class="privacy-modal-actions">
-      <button type="button" class="privacy-btn privacy-btn-reject" id="privacy-modal-reject-btn">Rejeitar</button>
-      <button type="button" class="privacy-btn privacy-btn-accept" id="privacy-modal-accept-btn">Aceitar</button>
-    </div>
-  </div>
-</div>
-
-<script src="/static/cart.js?v=20261206i"></script>
+<script src="/static/cart.js?v=20261216d"></script>
 <script src="/static/live.js"></script>
-<script src="/static/client.js?v=20261206j"></script>
-<script src="/static/privacy.js"></script>
-<script src="/static/assistente.js?v=20261206i" defer></script>
-<script src="/static/animations.js?v=20261206j" defer></script>
+<script src="/static/client.js?v=20261216d"></script>
+{% include '_medicao.html' %}
+<script src="/static/assistente.js?v=20261216d" defer></script>
+<script src="/static/animations.js?v=20261216d" defer></script>
 </body>
 </html>

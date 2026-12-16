@@ -15,7 +15,7 @@ class NightSummaryTest(AppTestCase):
         line = {"type": "item", "id": self.drink["id"], "sel": {}, "qty": 5, "pizza_count": 0}
         p = self.app.price_line(line, self.data)
         line.update(unit_price=p["price"], name=p["name"])
-        r = self.client().post("/api/pedidos", json={"items": [line], "customer_name": "T", "customer_phone": "1",
+        r = self.client().post("/api/pedidos", json={"items": [line], "customer_name": "Teste", "customer_phone": "21988887777",
                                                      "delivery_type": "Retirada no local", "payment_method": "Pix"})
         self.assertEqual(r.status_code, 200, r.get_json())
         oid = r.get_json()["order_id"]

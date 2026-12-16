@@ -268,7 +268,7 @@ header.top {
 
 .card.is-sold-out,
 .highlight-card.is-sold-out {
-  opacity: 0.55;
+  opacity: 0.78;
 }
 
 .card.is-sold-out .card-cta {
@@ -598,7 +598,7 @@ header.top {
 
 .flavor-mode-btn.selected {
   border-color: var(--ember);
-  background: color-mix(in srgb, var(--ember) 12%, white);
+  background: color-mix(in srgb, var(--ember) 14%, var(--paper));
   color: var(--ember-dark);
   font-weight: 600;
 }
@@ -1939,6 +1939,8 @@ h2.panel-toggle-heading {
 .promo-banner { max-width: 880px; margin: 4px auto 0; padding: 0 24px; }
 
 .promo-banner-inner {
+  color: inherit;
+  text-decoration: none;
   background: linear-gradient(120deg, rgba(255, 176, 32, 0.16), rgba(255, 176, 32, 0.03));
   border: 1px solid var(--gold-line);
   border-radius: 18px;
@@ -4164,3 +4166,76 @@ body.dv { min-height: 100vh; }
 .rpa-nudge-close { width: 28px; height: 28px; border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; opacity: 0.6; }
 @keyframes rpa-pop { from { transform: translateY(8px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .rpa-nudge { animation: none; } }
+
+/* ---------- botão principal, páginas legais, 404 e avisos ---------- */
+/* Um único botão cheio em destaque na página inicial; o assistente e o aviso
+   de cookies ficam só com contorno para não competir com ele. */
+.main-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 14px 28px;
+  margin: 0 0 28px;
+  border-radius: 999px;
+  background: var(--ember);
+  color: #1a0f08;
+  font: 600 17px var(--font-body);
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+.main-cta:hover { background: var(--ember-dark); }
+.main-cta:focus-visible { outline: 3px solid var(--queijo); outline-offset: 3px; }
+@media (max-width: 560px) { .hero .main-cta { display: flex; } }
+#pizzas-section, #promos-section, #salgados-section, #bebidas-section, #mais-pedidos-section, .custom-section { scroll-margin-top: 64px; }
+
+.rpa-fab { background: var(--paper-warm); color: var(--ink); border: 1px solid var(--ember); }
+.rpa-fab:hover { background: var(--paper-warm); border-color: var(--ember-dark); color: var(--ember-dark); }
+
+.foot-links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.foot-links a { padding: 8px 0; }
+
+.legal-page { max-width: 720px; margin: 0 auto; padding: 0 24px 24px; overflow-wrap: break-word; }
+.legal-page h1 { font-family: var(--font-display); font-size: clamp(28px, 6vw, 40px); line-height: 1.1; margin: 16px 0 6px; }
+.legal-page h2 { font-family: var(--font-display); font-size: 21px; margin: 32px 0 8px; }
+.legal-page p, .legal-page li { font-size: 16px; line-height: 1.65; }
+.legal-page ul { padding-left: 22px; }
+.legal-page li + li { margin-top: 6px; }
+.legal-page a:not(.product-back) { color: var(--ember-dark); }
+.legal-date { color: var(--ink-soft); }
+
+.not-found { max-width: 520px; margin: 0 auto; padding: 12px 24px 60px; text-align: center; }
+.not-found img { object-fit: contain; }
+.not-found h1 { font-family: var(--font-display); font-size: clamp(28px, 7vw, 40px); line-height: 1.1; margin: 4px 0 12px; }
+.not-found p { color: var(--ink-soft); }
+.not-found-code { font-family: var(--font-mono); margin: 16px 0 0; }
+.not-found .main-cta { margin-top: 14px; }
+
+.checkout-hint a { color: var(--ember-dark); }
+.checkout-field input[aria-invalid="true"] { border-color: var(--tomato); }
+.hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+/* Celular: cabeçalho em menos linhas, para o botão principal aparecer antes. */
+@media (max-width: 560px) {
+  header.top { flex-direction: row; flex-wrap: wrap; gap: 10px 14px; padding: 16px 20px 12px; }
+  header.top .brand { flex: 1 0 100%; justify-content: center; text-align: center; }
+  body:has(.logo-big[src]) header.top .brand { display: none; }   /* o logo grande já aparece logo abaixo */
+  .hero .logo-big { width: 132px; height: 132px; margin: 4px auto 12px; }
+  .hero h1 { margin-bottom: 10px; }
+  .hero p.lead { font-size: 16px; margin-bottom: 18px; }
+  .hero .main-cta { margin-bottom: 18px; }
+}
+
+/* Botões ainda bloqueados (falta escolher o sabor) continuam legíveis. */
+.product-actions .add-to-cart-btn:disabled,
+.product-actions .buy-now-btn:disabled { opacity: 1; box-shadow: none; background: var(--paper-warm); color: var(--ink-soft); border: 1px dashed var(--line-strong); }
+
+/* Atalho "Meus pedidos": só contorno, como o assistente. */
+.track-pill { background: var(--paper-warm); color: var(--ink); border: 1px solid var(--ember); }
+
+@media (max-width: 760px) {
+  .aviso-aberto .rpa-fab, .aviso-aberto .rpa-nudge, .aviso-aberto .track-pill { visibility: hidden; }
+  .privacy-banner-inner { flex-wrap: nowrap; gap: 12px; text-align: left; }
+  .privacy-banner-text { flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 1.4; }
+  .privacy-banner-actions { width: auto; flex-direction: column; }
+}
