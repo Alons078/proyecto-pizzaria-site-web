@@ -1335,6 +1335,33 @@ def price_line(entry, data):
     return unsure("no_type")
 
 
+@app.route("/api/carrinho/conferir", methods=["POST"])
+@rate_limit("cart_check", max_hits=60, window_seconds=600)
+def cart_check():
+    """Usada por cartSyncPrices() (static/cart.js) ao abrir o carrinho:
+    devolve o preço atual de cada linha. status "ok" (com unit_price),
+    "invalid" (produto/promoção não existe ou esgotou) ou "unsure"
+    (não deu para calcular: o navegador não mexe na linha)."""
+    body = request.get_json(silent=True)
+    items = body.get("items") if isinstance(body, dict) else None
+    if not isinstance(items, list) or len(items) > MAX_ORDER_ITEMS:
+        return jsonify({"ok": False, "error": "Carrinho inválido."}), 400
+    data = db.load_data(include_sales=False)
+    lines = []
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        key = str(entry.get("key") or "")[:200]
+        priced = price_line(entry, data)
+        if priced["price"] is not None:
+            lines.append({"key": key, "status": "ok", "unit_price": priced["price"]})
+        elif priced["hard"]:
+            lines.append({"key": key, "status": "invalid"})
+        else:
+            lines.append({"key": key, "status": "unsure"})
+    return jsonify({"ok": True, "lines": lines})
+
+
 @app.route("/api/pedidos", methods=["POST"])
 @rate_limit("create_order", max_hits=15, window_seconds=600)
 def create_order():

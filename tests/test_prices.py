@@ -149,5 +149,31 @@ class EnforceModeTest(PriceTestCase):
         self.assertEqual(r.status_code, 409)
 
 
+class CartCheckTest(PriceTestCase):
+    """POST /api/carrinho/conferir (cartSyncPrices em static/cart.js)."""
+
+    def check(self, items):
+        return self.client().post("/api/carrinho/conferir", json={"items": items})
+
+    def test_returns_server_prices(self):
+        line = self.pizza_line(borda="b1")
+        response = self.check([{"key": "a", "type": "item", "id": 1, "sel": line["sel"]}])
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["lines"], [{"key": "a", "status": "ok", "unit_price": line["unit_price"]}])
+
+    def test_missing_item_is_invalid_and_bad_sel_unsure(self):
+        body = self.check([
+            {"key": "x", "type": "item", "id": 99999, "sel": {}},
+            {"key": "y", "type": "item", "id": 1, "sel": {"size_id": "nao-existe"}},
+        ]).get_json()
+        self.assertEqual([l["status"] for l in body["lines"]], ["invalid", "unsure"])
+
+    def test_bad_body(self):
+        self.assertEqual(self.check("nada").status_code, 400)
+        self.assertEqual(self.client().post("/api/carrinho/conferir", data="x").status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()
