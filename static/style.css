@@ -4239,3 +4239,5 @@ body.dv { min-height: 100vh; }
   .privacy-banner-text { flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 1.4; }
   .privacy-banner-actions { width: auto; flex-direction: column; }
 }
+
+.k-item-obs { font-style: normal; font-weight: 700; color: var(--ember); }

@@ -160,3 +160,14 @@ body.sm-lock { overflow: hidden; }
 .sm-err { color: var(--tomato); font-size: 13px; margin: 8px 0 0; }
 .sm-slot .sm-op.is-on { background: var(--ember); border-color: var(--ember); color: #1a0f08; }
 .sm-slot .sm-sw.is-on i { background: var(--ember); }
+
+/* observação por pizza, entrega, bordas ocultas */
+.sm-obs { width: 100%; height: 46px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--paper); color: var(--ink); font: 16px var(--font-body); padding: 0 12px; }
+.sm-quick { margin-top: 8px; }
+.sm-op.sm-q { padding: 8px 12px; font-weight: 500; }
+.staff-cart-obs { display: block; font-size: 12px; font-weight: 400; color: var(--ember); }
+.staff-order-items em { font-style: normal; color: var(--ember); }
+.staff-delivery { margin: 4px 0 8px; }
+.staff-delivery .sm-opts { margin-bottom: 8px; }
+.staff-seg-btn { flex: 1; }
+.sm-box { margin-top: 0; }

@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css?v=20261205f">
-<link rel="stylesheet" href="/static/funcionarios.css?v=20261207b">
+<link rel="stylesheet" href="/static/funcionarios.css?v=20261217a">
 </head>
 <body>
 
@@ -53,16 +53,24 @@
       <div class="staff-seg" role="tablist">
         <button type="button" class="staff-seg-btn is-active" data-mode="mesa">🍽️ Mesa</button>
         <button type="button" class="staff-seg-btn" data-mode="retirada">🏪 Retirada</button>
+        <button type="button" class="staff-seg-btn" data-mode="entrega">🛵 Entrega</button>
       </div>
 
       <div class="staff-fields">
-        <div class="field" id="staff-table-field">
-          <label for="staff-table">Número da mesa</label>
-          <input type="text" id="staff-table" maxlength="10" inputmode="numeric" autocomplete="off">
-        </div>
         <div class="field">
           <label for="staff-name" id="staff-name-label">Nome do cliente (opcional)</label>
           <input type="text" id="staff-name" maxlength="60" autocomplete="off">
+        </div>
+      </div>
+
+      <div id="staff-delivery-box" class="staff-delivery" style="display:none;">
+        <div class="sm-opts" id="staff-zones">
+          <button type="button" class="sm-op" data-zone="Piscinão de Ramos">Piscinão de Ramos <small>R$ 3,00</small></button>
+          <button type="button" class="sm-op" data-zone="Ramos">Ramos <small>R$ 10,00</small></button>
+        </div>
+        <div class="field">
+          <label for="staff-street">Endereço (rua, número, complemento)</label>
+          <input type="text" id="staff-street" maxlength="200" autocomplete="off">
         </div>
       </div>
 
@@ -116,7 +124,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="/static/cart.js?v=20261205f"></script>
-<script src="/static/funcionarios.js?v=20261212a"></script>
-<script src="/static/funcionarios_menu.js?v=20261207b"></script>
+<script src="/static/funcionarios.js?v=20261217a"></script>
+<script src="/static/funcionarios_menu.js?v=20261217a"></script>
 </body>
 </html>

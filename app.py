@@ -1458,7 +1458,11 @@ def _create_order(body, staff=None):
         entry_server_price = priced["price"] if priced["price"] is not None else unit_price
         server_total += entry_server_price * qty
 
-        order_items.append({"name": name, "qty": qty, "unit_price": round(unit_price, 2), "pizza_count": pizza_count})
+        line = {"name": name, "qty": qty, "unit_price": round(unit_price, 2), "pizza_count": pizza_count}
+        obs = " ".join(str(entry.get("obs") or "").split())[:120]
+        if staff and obs:   # observação por item: só pelo /funcionarios
+            line["obs"] = obs
+        order_items.append(line)
         total += unit_price * qty
         # Subtotal pro pedido mínimo: usa o preço do servidor quando existe
         # (já vale em modo observação), senão o do navegador.
@@ -1500,7 +1504,7 @@ def _create_order(body, staff=None):
         address = ""
     if staff:
         delivery_type = staff["delivery_type"]
-        address = ""
+        address = staff.get("address", "")
 
     # Taxa de entrega: o servidor confere de novo se o endereço cita uma zona
     # com taxa fixa. Não aceitamos o valor vindo do navegador, senão qualquer
@@ -2736,6 +2740,8 @@ def _staff_order_view(o):
         "label": o.get("staff_label") or o["customer_name"],
         "delivery_type": o["delivery_type"],
         "is_mesa": o["delivery_type"] == STAFF_MESA_TYPE,
+        "is_delivery": o["delivery_type"] == db.DELIVERY_TYPE_VALUE,
+        "address": o.get("address") or "",
         "items": o["items"],
         "total": o["total"],
         "payment_method": o["payment_method"],
@@ -2763,18 +2769,25 @@ def staff_create_order():
     mode = body.get("mode")
     name = " ".join(str(body.get("customer_name") or "").split())[:60]
     if mode == "mesa":
-        table = " ".join(str(body.get("table") or "").split())[:10]
-        if not table:
-            return jsonify({"ok": False, "error": "Digite o número da mesa."}), 400
-        label = f"Mesa {table}"
-        staff = {"delivery_type": STAFF_MESA_TYPE, "label": label,
-                 "customer_name": f"{label} · {name}" if name else label}
+        staff = {"delivery_type": STAFF_MESA_TYPE, "label": f"Mesa · {name}" if name else "Mesa",
+                 "customer_name": f"Mesa · {name}" if name else "Mesa"}
     elif mode == "retirada":
         if not name:
             return jsonify({"ok": False, "error": "Digite o nome de quem vai retirar."}), 400
         staff = {"delivery_type": STAFF_RETIRADA_TYPE, "label": f"Retirada · {name}", "customer_name": name}
+    elif mode == "entrega":
+        zone = str(body.get("zone") or "").strip()
+        street = " ".join(str(body.get("street") or "").split())[:200]
+        if delivery_fee.match_neighborhood_fee(zone) is None:
+            return jsonify({"ok": False, "error": "Escolha o bairro da entrega."}), 400
+        if not name:
+            return jsonify({"ok": False, "error": "Digite o nome do cliente."}), 400
+        if len(street) < 3:
+            return jsonify({"ok": False, "error": "Digite o endereço da entrega."}), 400
+        staff = {"delivery_type": db.DELIVERY_TYPE_VALUE, "label": f"Entrega · {name}",
+                 "customer_name": name, "address": f"{zone} - {street}"}
     else:
-        return jsonify({"ok": False, "error": "Escolha Mesa ou Retirada."}), 400
+        return jsonify({"ok": False, "error": "Escolha Mesa, Retirada ou Entrega."}), 400
     staff["sid"] = sid
     payment = body.get("payment_method")
     body = {

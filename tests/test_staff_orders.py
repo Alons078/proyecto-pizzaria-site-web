@@ -70,14 +70,14 @@ class StaffOrdersTest(AppTestCase):
     def test_mesa_order_flow(self):
         c = self.staff()
         r = c.post("/api/funcionarios/pedidos", json={
-            "mode": "mesa", "table": "7", "customer_name": "Ana",
+            "mode": "mesa", "customer_name": "Ana",
             "payment_method": "Pix", "notes": "sem gelo", "items": [self.line()]})
         self.assertEqual(r.status_code, 200, r.get_json())
         order_id = r.get_json()["order_id"]
 
         orders = c.get("/api/funcionarios/pedidos").get_json()["orders"]
         self.assertEqual(orders[0]["id"], order_id)
-        self.assertEqual(orders[0]["label"], "Mesa 7")
+        self.assertEqual(orders[0]["label"], "Mesa · Ana")
         self.assertTrue(orders[0]["is_mesa"])
         self.assertEqual(orders[0]["stage"], "confirmado")
 
@@ -85,7 +85,7 @@ class StaffOrdersTest(AppTestCase):
         k = kitchen.get("/api/cozinha/pedidos").get_json()["orders"]
         mine = next(o for o in k if o["id"] == order_id)
         self.assertTrue(mine["is_mesa"])
-        self.assertEqual(mine["customer_name"], "Mesa 7 · Ana")
+        self.assertEqual(mine["customer_name"], "Mesa · Ana")
 
         # não pronto ainda -> não dá para marcar entregue
         self.assertEqual(c.post(f"/api/funcionarios/pedidos/{order_id}/entregue").status_code, 409)
@@ -103,6 +103,22 @@ class StaffOrdersTest(AppTestCase):
         o = self.db.get_order_by_token(r.get_json()["track_token"])
         self.assertEqual(o["delivery_type"], "Retirada no local")
         self.assertEqual(o["address"], "")
+
+    def test_entrega_and_item_obs(self):
+        c = self.staff()
+        line = self.line()
+        line["obs"] = "sem cebola (só Calabresa)"
+        r = c.post("/api/funcionarios/pedidos", json={"mode": "entrega", "customer_name": "Rita",
+                   "zone": "Piscinão de Ramos", "street": "Rua A 10", "items": [line]})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        o = self.db.get_order_by_token(r.get_json()["track_token"])
+        self.assertEqual(o["delivery_type"], "Entrega (delivery)")
+        self.assertEqual(o["address"], "Piscinão de Ramos - Rua A 10")
+        self.assertEqual(o["delivery_fee"], 3.0)
+        self.assertEqual(o["items"][0]["obs"], "sem cebola (só Calabresa)")
+        bad = c.post("/api/funcionarios/pedidos", json={"mode": "entrega", "customer_name": "Rita",
+                     "zone": "Centro", "street": "Rua A 10", "items": [self.line()]})
+        self.assertEqual(bad.status_code, 400)
 
     def test_remove_access_logs_out(self):
         c = self.staff("Removivel")

@@ -12,7 +12,8 @@ let smLoaded = false;
 
 const smNorm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const smSizes = () => (smData && Array.isArray(smData.pizza_sizes) ? smData.pizza_sizes : []);
-const smBordas = () => (smData && smData.store && Array.isArray(smData.store.bordas) ? smData.store.bordas : []);
+const SM_SHOW_BORDA = false;   // true = mostra de novo a escolha de borda
+const smBordas = () => !SM_SHOW_BORDA ? [] : (smData && smData.store && Array.isArray(smData.store.bordas) ? smData.store.bordas : []);
 const smItems = () => (smData && Array.isArray(smData.items) ? smData.items : []);
 const smById = (id) => smItems().find((i) => String(i.id) === String(id));
 const smPromos = () => (smData && Array.isArray(smData.promotions) ? smData.promotions : []);
@@ -39,6 +40,34 @@ function smInCart(id) {
   return cartLoad()
     .filter((l) => l.type === "item" && String(l.id) === String(id))
     .reduce((sum, l) => sum + l.qty, 0);
+}
+
+const SM_QUICK_OBS = ["sem cebola", "sem azeitona", "sem tomate", "pouco queijo", "bem assada"];
+
+function smObsHash(text) {
+  let h = 0;
+  for (const c of String(text)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h.toString(36);
+}
+
+/* Observação de uma pizza. target: "all" ou índice da metade/terço (só meio a meio). */
+function smObsText(text, target, names) {
+  const t = String(text || "").trim();
+  if (!t) return "";
+  if (target !== "all" && names && names[target] && new Set(names).size > 1) return `${t} (só ${names[target]})`;
+  return t;
+}
+
+function smObsHTML(obs, target, names, attr) {
+  let html = `<div class="sm-lbl">Observação</div>
+    <input type="text" class="sm-obs" maxlength="80" placeholder="Ex.: sem cebola" value="${escapeHTML(obs)}" data-sx="obs" ${attr}>
+    <div class="sm-opts sm-quick">${SM_QUICK_OBS.map((q) => `<button type="button" class="sm-op sm-q" data-sx="quick" data-v="${escapeHTML(q)}" ${attr}>${escapeHTML(q)}</button>`).join("")}</div>`;
+  if (names && new Set(names).size > 1) {
+    html += `<div class="sm-lbl">Vale para</div><div class="sm-opts">
+      <button type="button" class="sm-op${target === "all" ? " is-on" : ""}" data-sx="otarget" data-v="all" ${attr}>Pizza toda</button>${names.map((n, i) =>
+      `<button type="button" class="sm-op${String(target) === String(i) ? " is-on" : ""}" data-sx="otarget" data-v="${i}" ${attr}>${i + 1}ª: ${escapeHTML(n)}</button>`).join("")}</div>`;
+  }
+  return html;
 }
 
 /* ---------- carregar cardápio ---------- */
@@ -233,7 +262,7 @@ function smOpenSheet(id) {
     const found = sizes.find((s) => String(s.id) === String(last));
     sizeId = (found || sizes[0]).id;
   }
-  smSheet = { item, sizeId, mode: "one", count: 2, ids: [], bordaId: null, qty: 1 };
+  smSheet = { item, sizeId, mode: "one", count: 2, ids: [], bordaId: null, qty: 1, obs: "", obsTarget: "all" };
   smDrawSheet();
   smEl("sm-scrim").hidden = false;
   document.body.classList.add("sm-lock");
@@ -287,6 +316,10 @@ function smDrawSheet() {
       `<button type="button" class="sm-op${String(s.bordaId) === String(b.id) ? " is-on" : ""}" data-sx="borda" data-v="${escapeHTML(b.id)}">${escapeHTML(b.name)} <small>+${formatPrice(b.price)}</small></button>`).join("")}</div>`;
   }
 
+  const splitNames = s.mode === "split" ? s.ids.map((id) => (smById(id) || s.item).name) : null;
+  if (!splitNames && s.obsTarget !== "all") s.obsTarget = "all";
+  html += smObsHTML(s.obs, s.obsTarget, splitNames, "");
+
   html += `<div class="sm-foot">
     <div class="sm-step"><button type="button" data-sx="qty" data-d="-1" aria-label="Menos">−</button><span>${s.qty}</span><button type="button" class="is-plus" data-sx="qty" data-d="1" aria-label="Mais">+</button></div>
     <button type="button" class="save-btn sm-confirm" data-sx="confirm">Adicionar · ${formatPrice(smSheetPrice() * s.qty)}</button>
@@ -304,8 +337,10 @@ function smConfirm() {
   if (split) key += `-div-${[...s.ids].map(Number).sort((a, b) => a - b).join("-")}`;
   if (s.bordaId != null) key += `-borda-${s.bordaId}`;
   const name = smSheetName();
+  const obs = smObsText(s.obs, s.obsTarget, split ? s.ids.map((id) => (smById(id) || s.item).name) : null);
+  if (obs) key += `-obs-${smObsHash(obs)}`;
   cartAdd({
-    key, type: "item", id: s.item.id, name, qty: s.qty,
+    key, type: "item", id: s.item.id, name, qty: s.qty, obs,
     unit_price: smSheetPrice(),
     sel: { size_id: size ? size.id : null, split_ids: split ? s.ids.map(Number) : null, borda_id: s.bordaId == null ? null : s.bordaId },
     pizza_count: 1,
@@ -327,7 +362,7 @@ function smOpenPromo(id) {
   if (!promo) return;
   smSheet = {
     kind: "promo", promo, qty: 1, tried: false,
-    slots: (promo.slots || []).map(() => ({ mode: "one", ids: [null, null], bordaId: null })),
+    slots: (promo.slots || []).map(() => ({ mode: "one", ids: [null, null], bordaId: null, obs: "", obsTarget: "all" })),
   };
   smDrawSheet();
   smEl("sm-scrim").hidden = false;
@@ -416,6 +451,11 @@ function smDrawPromo() {
         <button type="button" class="sm-op${st.bordaId == null ? " is-on" : ""}" data-sx="pborda" data-slot="${i}" data-v="">Sem borda</button>${bordas.map((b) =>
         `<button type="button" class="sm-op${String(st.bordaId) === String(b.id) ? " is-on" : ""}" data-sx="pborda" data-slot="${i}" data-v="${escapeHTML(b.id)}">${escapeHTML(b.name)} <small>+${formatPrice(b.price)}</small></button>`).join("")}</div>`;
     }
+    if (isPizza) {
+      const pn = st.mode === "split" ? st.ids.map((id) => smById(id)?.name || "") : null;
+      if (!pn || !pn.every(Boolean)) st.obsTarget = "all";
+      html += smObsHTML(st.obs, st.obsTarget, pn && pn.every(Boolean) ? pn : null, `data-slot="${i}"`);
+    }
     if (missing) html += `<p class="sm-err">Escolha o sabor desta pizza.</p>`;
     html += `</div>`;
   });
@@ -442,11 +482,18 @@ function smConfirmPromo() {
     return sel.ids.join("-") + (st.bordaId != null ? `b${st.bordaId}` : "");
   }).join("_");
   const name = smPromoName();
+  const obsParts = s.slots.map((st, i) => {
+    const sel = smSlotSel(i);
+    const t = smObsText(st.obs, st.obsTarget, sel && sel.mode === "split" ? sel.ids.map((id) => smById(id)?.name || "") : null);
+    return t ? `${(s.promo.slots[i].label || `Pizza ${i + 1}`)}: ${t}` : "";
+  }).filter(Boolean);
+  const obs = obsParts.join(" | ");
   cartAdd({
-    key: `promo-${s.promo.id}-${choiceKey}`,
+    key: `promo-${s.promo.id}-${choiceKey}${obs ? `-obs-${smObsHash(obs)}` : ""}`,
     type: "promotion",
     id: s.promo.id,
     name,
+    obs,
     qty: s.qty,
     unit_price: smPromoPrice(),
     sel: { slots: s.slots.map((st, i) => ({ ids: smSlotSel(i).ids.map(Number), borda_id: st.bordaId == null ? null : st.bordaId })) },
@@ -464,6 +511,13 @@ function smSheetClick(event) {
   const act = el.dataset.sx;
   if (act === "close") { smCloseSheet(); return; }
   if (act === "confirm") { if (s.kind === "promo") smConfirmPromo(); else smConfirm(); return; }
+  if (act === "quick" || act === "otarget") {
+    const o = s.kind === "promo" ? s.slots[Number(el.dataset.slot)] : s;
+    if (act === "quick") o.obs = o.obs ? `${o.obs}, ${el.dataset.v}` : el.dataset.v;
+    else o.obsTarget = el.dataset.v === "all" ? "all" : Number(el.dataset.v);
+    smDrawSheet();
+    return;
+  }
   if (act === "pmode") { const st = s.slots[Number(el.dataset.slot)]; st.mode = st.mode === "split" ? "one" : "split"; smDrawSheet(); return; }
   if (act === "pborda") { s.slots[Number(el.dataset.slot)].bordaId = el.dataset.v === "" ? null : el.dataset.v; smDrawSheet(); return; }
   if (act === "size") { s.sizeId = el.dataset.v; s.ids = []; }
@@ -501,6 +555,12 @@ function smBind() {
     }
   });
   smEl("sm-sheet").addEventListener("click", smSheetClick);
+  smEl("sm-sheet").addEventListener("input", (e) => {
+    const t = e.target.closest('input[data-sx="obs"]');
+    if (!t || !smSheet) return;
+    const o = smSheet.kind === "promo" ? smSheet.slots[Number(t.dataset.slot)] : smSheet;
+    o.obs = t.value;
+  });
   smEl("sm-sheet").addEventListener("change", (e) => {
     const ps = e.target.closest('select[data-sx="pflavor"]');
     if (ps && smSheet && smSheet.kind === "promo") {

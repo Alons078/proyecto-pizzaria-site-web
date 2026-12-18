@@ -11,6 +11,7 @@ const STAGE_LABELS = {
   cancelado: "Cancelado",
 };
 let staffMode = "mesa";
+let staffZone = "";
 let staffSending = false;
 
 function escapeHTML(value) {
@@ -51,7 +52,8 @@ function setStaffFlag(on) {
 function saveForm() {
   const form = {
     mode: staffMode,
-    table: document.getElementById("staff-table").value,
+    zone: staffZone,
+    street: document.getElementById("staff-street").value,
     name: document.getElementById("staff-name").value,
     payment: document.getElementById("staff-payment").value,
     notes: document.getElementById("staff-notes").value,
@@ -62,15 +64,17 @@ function saveForm() {
 function restoreForm() {
   let form = {};
   try { form = JSON.parse(sessionStorage.getItem(STAFF_FORM_KEY) || "{}"); } catch (_) { form = {}; }
-  document.getElementById("staff-table").value = form.table || "";
+  document.getElementById("staff-street").value = form.street || "";
+  staffZone = form.zone || "";
   document.getElementById("staff-name").value = form.name || "";
   if (form.payment) document.getElementById("staff-payment").value = form.payment;
   document.getElementById("staff-notes").value = form.notes || "";
-  setMode(form.mode === "retirada" ? "retirada" : "mesa");
+  setMode(["retirada", "entrega"].includes(form.mode) ? form.mode : "mesa");
 }
 
 function clearForm() {
-  ["staff-table", "staff-name", "staff-notes"].forEach((id) => { document.getElementById(id).value = ""; });
+  ["staff-street", "staff-name", "staff-notes"].forEach((id) => { document.getElementById(id).value = ""; });
+  staffZone = "";
   document.getElementById("staff-payment").selectedIndex = 0;
   saveForm();
 }
@@ -78,8 +82,10 @@ function clearForm() {
 function setMode(mode) {
   staffMode = mode;
   document.querySelectorAll(".staff-seg-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.mode === mode));
-  document.getElementById("staff-table-field").style.display = mode === "mesa" ? "" : "none";
-  document.getElementById("staff-name-label").textContent = mode === "mesa" ? "Nome do cliente (opcional)" : "Nome de quem vai retirar";
+  document.getElementById("staff-delivery-box").style.display = mode === "entrega" ? "" : "none";
+  document.getElementById("staff-name-label").textContent =
+    mode === "mesa" ? "Nome do cliente (opcional)" : mode === "retirada" ? "Nome de quem vai retirar" : "Nome do cliente";
+  document.querySelectorAll("#staff-zones [data-zone]").forEach((b) => b.classList.toggle("is-on", b.dataset.zone === staffZone));
   saveForm();
 }
 
@@ -93,7 +99,7 @@ function renderCart() {
   } else {
     box.innerHTML = cart.map((line) => `
       <div class="staff-cart-line">
-        <div class="staff-cart-name">${escapeHTML(line.name)}</div>
+        <div class="staff-cart-name">${escapeHTML(line.name)}${line.obs ? `<span class="staff-cart-obs">Obs: ${escapeHTML(line.obs)}</span>` : ""}</div>
         <div class="pos-stepper">
           <button type="button" class="pos-step-btn" data-key="${escapeHTML(line.key)}" data-delta="-1" aria-label="Menos">−</button>
           <span class="pos-qty">${line.qty}</span>
@@ -237,10 +243,14 @@ document.getElementById("staff-send-btn").addEventListener("click", async () => 
   if (staffSending) return;
   const cart = cartLoad();
   if (!cart.length) { showToast("Adicione pelo menos um item"); return; }
-  const table = document.getElementById("staff-table").value.trim();
+  const street = document.getElementById("staff-street").value.trim();
   const name = document.getElementById("staff-name").value.trim();
-  if (staffMode === "mesa" && !table) { showToast("Digite o número da mesa"); return; }
   if (staffMode === "retirada" && !name) { showToast("Digite o nome de quem vai retirar"); return; }
+  if (staffMode === "entrega") {
+    if (!staffZone) { showToast("Escolha o bairro"); return; }
+    if (!name) { showToast("Digite o nome do cliente"); return; }
+    if (street.length < 3) { showToast("Digite o endereço"); return; }
+  }
 
   staffSending = true;
   const btn = document.getElementById("staff-send-btn");
@@ -251,11 +261,12 @@ document.getElementById("staff-send-btn").addEventListener("click", async () => 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mode: staffMode,
-        table,
+        zone: staffZone,
+        street,
         customer_name: name,
         payment_method: document.getElementById("staff-payment").value,
         notes: document.getElementById("staff-notes").value.trim(),
-        items: cart.map((l) => ({ name: l.name, qty: l.qty, unit_price: l.unit_price, pizza_count: l.pizza_count || 0, type: l.type, id: l.id, sel: l.sel })),
+        items: cart.map((l) => ({ name: l.name, qty: l.qty, unit_price: l.unit_price, pizza_count: l.pizza_count || 0, obs: l.obs || "", type: l.type, id: l.id, sel: l.sel })),
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -279,17 +290,18 @@ document.getElementById("staff-send-btn").addEventListener("click", async () => 
 
 function orderCard(o) {
   const time = String(o.created_at || "").slice(11, 16);
-  const items = o.items.map((i) => `<li>${i.qty}x ${escapeHTML(i.name)}</li>`).join("");
+  const items = o.items.map((i) => `<li>${i.qty}x ${escapeHTML(i.name)}${i.obs ? ` <em>(${escapeHTML(i.obs)})</em>` : ""}</li>`).join("");
   const done = o.stage === "entregue" || o.stage === "cancelado";
   return `
     <article class="staff-order stage-${escapeHTML(o.stage)}${done ? " is-done" : ""}">
       <header class="staff-order-head">
-        <strong>#${o.id} · ${o.is_mesa ? "🍽️" : "🏪"} ${escapeHTML(o.label)}</strong>
+        <strong>#${o.id} · ${o.is_mesa ? "🍽️" : o.is_delivery ? "🛵" : "🏪"} ${escapeHTML(o.label)}</strong>
         <span class="staff-stage">${STAGE_LABELS[o.stage] || escapeHTML(o.stage)}</span>
       </header>
       <ul class="staff-order-items">${items}</ul>
       <p class="field-hint">${time} · ${formatPrice(o.total)} · ${escapeHTML(o.payment_method)}${o.notes ? ` · Obs: ${escapeHTML(o.notes)}` : ""}</p>
-      ${o.stage === "pronto" ? `<button type="button" class="save-btn staff-deliver-btn" data-id="${o.id}">${o.is_mesa ? "Entregue na mesa" : "Cliente retirou"}</button>` : ""}
+      ${o.is_delivery && o.address ? `<p class="field-hint">📍 ${escapeHTML(o.address)}</p>` : ""}
+      ${o.stage === "pronto" && !o.is_delivery ? `<button type="button" class="save-btn staff-deliver-btn" data-id="${o.id}">${o.is_mesa ? "Entregue na mesa" : "Cliente retirou"}</button>` : ""}
     </article>`;
 }
 
@@ -328,10 +340,15 @@ async function markDelivered(btn) {
 /* ---------- eventos ---------- */
 
 document.querySelectorAll(".staff-seg-btn").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
-["staff-table", "staff-name", "staff-payment", "staff-notes"].forEach((id) => {
+["staff-street", "staff-name", "staff-payment", "staff-notes"].forEach((id) => {
   document.getElementById(id).addEventListener("input", saveForm);
 });
-document.getElementById("staff-add-btn")?.addEventListener("click", saveForm);
+document.getElementById("staff-zones").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-zone]");
+  if (!b) return;
+  staffZone = b.dataset.zone;
+  setMode(staffMode);
+});
 document.getElementById("staff-refresh-btn").addEventListener("click", loadOrders);
 // Sem polling (plano pequeno do Render): atualiza ao voltar para a aba.
 document.addEventListener("visibilitychange", () => {
