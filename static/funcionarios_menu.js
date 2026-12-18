@@ -8,12 +8,13 @@ let smData = null;
 let smCat = "todos";
 let smQuery = "";
 let smSheet = null;
+const smDrafts = {};   // escolhas não confirmadas: voltam ao reabrir a janela
+const smDraftKey = (sh) => (sh.kind === "promo" ? `promo-${sh.promo.id}` : `item-${sh.item.id}`);
 let smLoaded = false;
 
 const smNorm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const smSizes = () => (smData && Array.isArray(smData.pizza_sizes) ? smData.pizza_sizes : []);
-const SM_SHOW_BORDA = false;   // true = mostra de novo a escolha de borda
-const smBordas = () => !SM_SHOW_BORDA ? [] : (smData && smData.store && Array.isArray(smData.store.bordas) ? smData.store.bordas : []);
+const smBordas = () => (smData && smData.store && Array.isArray(smData.store.bordas) ? smData.store.bordas : []);
 const smItems = () => (smData && Array.isArray(smData.items) ? smData.items : []);
 const smById = (id) => smItems().find((i) => String(i.id) === String(id));
 const smPromos = () => (smData && Array.isArray(smData.promotions) ? smData.promotions : []);
@@ -66,6 +67,19 @@ function smObsHTML(obs, target, names, attr) {
     html += `<div class="sm-lbl">Vale para</div><div class="sm-opts">
       <button type="button" class="sm-op${target === "all" ? " is-on" : ""}" data-sx="otarget" data-v="all" ${attr}>Pizza toda</button>${names.map((n, i) =>
       `<button type="button" class="sm-op${String(target) === String(i) ? " is-on" : ""}" data-sx="otarget" data-v="${i}" ${attr}>${i + 1}ª: ${escapeHTML(n)}</button>`).join("")}</div>`;
+  }
+  return html;
+}
+
+/* Borda "meio escondida": uma linha discreta que abre a lista com os preços. */
+function smBordaHTML(bordas, selId, open, attrs, selAct) {
+  const sel = bordas.find((b) => String(b.id) === String(selId));
+  const label = sel ? `Borda: ${escapeHTML(sel.name)} (+${formatPrice(sel.price)})` : "+ Borda (opcional)";
+  let html = `<button type="button" class="sm-borda-toggle${sel ? " has-sel" : ""}" data-sx="${attrs.toggle}" ${attrs.extra}>${label}<span>${open ? "▴" : "▾"}</span></button>`;
+  if (open) {
+    html += `<div class="sm-opts sm-borda-list">
+      <button type="button" class="sm-op${selId == null ? " is-on" : ""}" data-sx="${selAct}" data-v="" ${attrs.extra}>Sem borda</button>${bordas.map((b) =>
+      `<button type="button" class="sm-op${String(selId) === String(b.id) ? " is-on" : ""}" data-sx="${selAct}" data-v="${escapeHTML(b.id)}" ${attrs.extra}>${escapeHTML(b.name)} <small>+${formatPrice(b.price)}</small></button>`).join("")}</div>`;
   }
   return html;
 }
@@ -262,13 +276,15 @@ function smOpenSheet(id) {
     const found = sizes.find((s) => String(s.id) === String(last));
     sizeId = (found || sizes[0]).id;
   }
-  smSheet = { item, sizeId, mode: "one", count: 2, ids: [], bordaId: null, qty: 1, obs: "", obsTarget: "all" };
+  smSheet = smDrafts[`item-${item.id}`] || { item, sizeId, mode: "one", count: 2, ids: [], bordaId: null, qty: 1, obs: "", obsTarget: "all" };
+  smSheet.item = item;
   smDrawSheet();
   smEl("sm-scrim").hidden = false;
   document.body.classList.add("sm-lock");
 }
 
-function smCloseSheet() {
+function smCloseSheet(discard) {
+  if (smSheet && !discard) smDrafts[smDraftKey(smSheet)] = smSheet;
   smSheet = null;
   smEl("sm-scrim").hidden = true;
   document.body.classList.remove("sm-lock");
@@ -304,17 +320,13 @@ function smDrawSheet() {
       }
       const labels = s.count === 3 ? ["1º terço", "2º terço", "3º terço"] : ["1ª metade", "2ª metade"];
       const flavors = smFlavors(s.item);
-      html += s.ids.map((id, i) => `<label class="sm-part"><span>${labels[i]}</span>
+      html += `<div class="sm-parts">` + s.ids.map((id, i) => `<label class="sm-part"><span>${labels[i]}</span>
         <select data-sx="flavor" data-i="${i}">${flavors.map((f) =>
-          `<option value="${escapeHTML(f.id)}"${Number(f.id) === Number(id) ? " selected" : ""}>${escapeHTML(f.name)}</option>`).join("")}</select></label>`).join("");
+          `<option value="${escapeHTML(f.id)}"${Number(f.id) === Number(id) ? " selected" : ""}>${escapeHTML(f.name)}</option>`).join("")}</select></label>`).join("") + `</div>`;
     }
   }
 
-  if (bordas.length) {
-    html += `<div class="sm-lbl">Borda</div><div class="sm-opts">
-      <button type="button" class="sm-op${s.bordaId == null ? " is-on" : ""}" data-sx="borda" data-v="">Sem borda</button>${bordas.map((b) =>
-      `<button type="button" class="sm-op${String(s.bordaId) === String(b.id) ? " is-on" : ""}" data-sx="borda" data-v="${escapeHTML(b.id)}">${escapeHTML(b.name)} <small>+${formatPrice(b.price)}</small></button>`).join("")}</div>`;
-  }
+  if (bordas.length) html += smBordaHTML(bordas, s.bordaId, s.bordaOpen, { toggle: "btoggle", extra: "" }, "borda");
 
   const splitNames = s.mode === "split" ? s.ids.map((id) => (smById(id) || s.item).name) : null;
   if (!splitNames && s.obsTarget !== "all") s.obsTarget = "all";
@@ -324,6 +336,7 @@ function smDrawSheet() {
     <div class="sm-step"><button type="button" data-sx="qty" data-d="-1" aria-label="Menos">−</button><span>${s.qty}</span><button type="button" class="is-plus" data-sx="qty" data-d="1" aria-label="Mais">+</button></div>
     <button type="button" class="save-btn sm-confirm" data-sx="confirm">Adicionar · ${formatPrice(smSheetPrice() * s.qty)}</button>
   </div>`;
+  box.classList.remove("is-promo");
   box.innerHTML = html;
   box.scrollTop = top;
 }
@@ -346,7 +359,8 @@ function smConfirm() {
     pizza_count: 1,
   });
   if (size) { try { sessionStorage.setItem(SM_SIZE_KEY, String(size.id)); } catch (_) { /* ok */ } }
-  smCloseSheet();
+  delete smDrafts[smDraftKey(s)];
+  smCloseSheet(true);
   renderCart();
   showToast(`Adicionado: ${name}`);
 }
@@ -360,7 +374,7 @@ function smPromoOptions(slot) {
 function smOpenPromo(id) {
   const promo = smPromoById(id);
   if (!promo) return;
-  smSheet = {
+  smSheet = smDrafts[`promo-${promo.id}`] || {
     kind: "promo", promo, qty: 1, tried: false,
     slots: (promo.slots || []).map(() => ({ mode: "one", ids: [null, null], bordaId: null, obs: "", obsTarget: "all" })),
   };
@@ -427,6 +441,7 @@ function smDrawPromo() {
   let html = `<div class="sm-sheet-head"><h4>${escapeHTML(s.promo.name)}</h4><button type="button" class="sm-x" data-sx="close" aria-label="Fechar">×</button></div>
     <p class="field-hint">Preço base ${formatPrice(s.promo.price)}. Sabores com adicional somam ao preço.</p>`;
 
+  html += `<div class="sm-slots">`;
   (s.promo.slots || []).forEach((slot, i) => {
     const st = s.slots[i];
     const list = smPromoOptions(slot);
@@ -446,11 +461,7 @@ function smDrawPromo() {
       html += `<label class="sm-part"><span>Sabor</span>
         <select data-sx="pflavor" data-slot="${i}" data-k="0">${opts(list, st.ids[0], "Escolha o sabor")}</select></label>`;
     }
-    if (isPizza && bordas.length) {
-      html += `<div class="sm-lbl">Borda desta pizza</div><div class="sm-opts">
-        <button type="button" class="sm-op${st.bordaId == null ? " is-on" : ""}" data-sx="pborda" data-slot="${i}" data-v="">Sem borda</button>${bordas.map((b) =>
-        `<button type="button" class="sm-op${String(st.bordaId) === String(b.id) ? " is-on" : ""}" data-sx="pborda" data-slot="${i}" data-v="${escapeHTML(b.id)}">${escapeHTML(b.name)} <small>+${formatPrice(b.price)}</small></button>`).join("")}</div>`;
-    }
+    if (isPizza && bordas.length) html += smBordaHTML(bordas, st.bordaId, st.bordaOpen, { toggle: "pbtoggle", extra: `data-slot="${i}"` }, "pborda");
     if (isPizza) {
       const pn = st.mode === "split" ? st.ids.map((id) => smById(id)?.name || "") : null;
       if (!pn || !pn.every(Boolean)) st.obsTarget = "all";
@@ -459,11 +470,13 @@ function smDrawPromo() {
     if (missing) html += `<p class="sm-err">Escolha o sabor desta pizza.</p>`;
     html += `</div>`;
   });
+  html += `</div>`;
 
   html += `<div class="sm-foot">
     <div class="sm-step"><button type="button" data-sx="qty" data-d="-1" aria-label="Menos">−</button><span>${s.qty}</span><button type="button" class="is-plus" data-sx="qty" data-d="1" aria-label="Mais">+</button></div>
     <button type="button" class="save-btn sm-confirm" data-sx="confirm">Adicionar · ${formatPrice(smPromoPrice() * s.qty)}</button>
   </div>`;
+  box.classList.add("is-promo");
   box.innerHTML = html;
   box.scrollTop = top;
 }
@@ -499,7 +512,8 @@ function smConfirmPromo() {
     sel: { slots: s.slots.map((st, i) => ({ ids: smSlotSel(i).ids.map(Number), borda_id: st.bordaId == null ? null : st.bordaId })) },
     pizza_count: (s.promo.slots || []).filter((sl) => sl.category === "pizza").length,
   });
-  smCloseSheet();
+  delete smDrafts[smDraftKey(s)];
+  smCloseSheet(true);
   renderCart();
   showToast(`Adicionado: ${s.promo.name}`);
 }
@@ -518,12 +532,14 @@ function smSheetClick(event) {
     smDrawSheet();
     return;
   }
+  if (act === "btoggle") { s.bordaOpen = !s.bordaOpen; smDrawSheet(); return; }
+  if (act === "pbtoggle") { const st = s.slots[Number(el.dataset.slot)]; st.bordaOpen = !st.bordaOpen; smDrawSheet(); return; }
   if (act === "pmode") { const st = s.slots[Number(el.dataset.slot)]; st.mode = st.mode === "split" ? "one" : "split"; smDrawSheet(); return; }
-  if (act === "pborda") { s.slots[Number(el.dataset.slot)].bordaId = el.dataset.v === "" ? null : el.dataset.v; smDrawSheet(); return; }
+  if (act === "pborda") { const st = s.slots[Number(el.dataset.slot)]; st.bordaId = el.dataset.v === "" ? null : el.dataset.v; st.bordaOpen = false; smDrawSheet(); return; }
   if (act === "size") { s.sizeId = el.dataset.v; s.ids = []; }
   else if (act === "mode") { s.mode = s.mode === "split" ? "one" : "split"; }
   else if (act === "count") { s.count = Number(el.dataset.v); }
-  else if (act === "borda") { s.bordaId = el.dataset.v === "" ? null : el.dataset.v; }
+  else if (act === "borda") { s.bordaId = el.dataset.v === "" ? null : el.dataset.v; s.bordaOpen = false; }
   else if (act === "qty") { s.qty = Math.max(1, s.qty + Number(el.dataset.d)); }
   else return;
   smDrawSheet();
@@ -573,8 +589,7 @@ function smBind() {
     smSheet.ids[Number(sel.dataset.i)] = Number(sel.value);
     smDrawSheet();
   });
-  smEl("sm-scrim").addEventListener("click", (e) => { if (e.target === smEl("sm-scrim")) smCloseSheet(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && smSheet) smCloseSheet(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && smSheet) smCloseSheet(); });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && smLoaded && smEl("staff-panel").style.display !== "none") smLoad();
   });

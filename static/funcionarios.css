@@ -171,3 +171,19 @@ body.sm-lock { overflow: hidden; }
 .staff-delivery .sm-opts { margin-bottom: 8px; }
 .staff-seg-btn { flex: 1; }
 .sm-box { margin-top: 0; }
+
+.sm-borda-toggle { width: 100%; display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 9px 12px; border-radius: 10px; border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-soft); font: 500 13px var(--font-body); cursor: pointer; }
+.sm-borda-toggle.has-sel { color: var(--ink); border-style: solid; border-color: var(--ember); }
+.sm-borda-list { margin-top: 8px; }
+
+/* computador: janela centralizada e larga, pizzas lado a lado */
+.sm-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.sm-slots { display: block; }
+@media (min-width: 900px) {
+  .sm-scrim { align-items: center; }
+  .sm-sheet { max-width: 880px; max-height: 92vh; border-radius: 22px; border: 1px solid var(--line-strong); padding: 20px 24px; }
+  .sm-sheet:not(.is-promo) { max-width: 620px; }
+  .sm-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .sm-slots .sm-slot { margin-top: 12px; }
+  .sm-sheet .sm-opts { gap: 6px; }
+}
