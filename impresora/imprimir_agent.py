@@ -60,12 +60,13 @@ PAUSA_ERRO_IMPRESSORA = 15
 
 # Fonte do ticket: "B" = letra menor (um pouco menor que a "A"), "A" = letra
 # normal. O título, o número do pedido e o tipo continuam grandes.
-FONTE_CORPO = "B"
+# Papel 80mm (Tomate MDK-082).
+FONTE_CORPO = "A"
 
-# Caracteres por linha (papel 58mm): fonte A = 32 | fonte B = 42.
+# Caracteres por linha (papel 80mm): fonte A = 48 | fonte B = 64.
 # Se o texto sair quebrado no meio das palavras, diminua; se sobrar espaço
 # à direita, aumente.
-LINE_WIDTH = 42 if FONTE_CORPO == "B" else 32
+LINE_WIDTH = 64 if FONTE_CORPO == "B" else 48
 
 # Textos longos quebram 1 caractere antes do fim da linha. Se o texto
 # chegar exatamente na borda, a impressora quebra sozinha E o agente manda
@@ -76,7 +77,7 @@ LARGURA_QUEBRA = LINE_WIDTH - 1
 NOME_LOJA = "REI PIZZARIA"
 
 # Letras normais que cabem na largura física do papel (só para o título).
-TITULO_COLUNAS = 32
+TITULO_COLUNAS = 48
 
 # Separador decimal dos preços: "." (igual ao exemplo pedido) ou ",".
 SEPARADOR_DECIMAL = "."
@@ -691,6 +692,10 @@ def processar_pedidos(pedidos, impressos):
             log(f"Pedido #{pid} impresso.")
         # Já saiu no papel (agora ou antes): só falta avisar o site.
         if avisar_impresso(pid):
+            # O site já sabe: esquece o pedido aqui, senão uma REIMPRESSÃO
+            # (botão da cozinha) seria ignorada por já estar na lista.
+            impressos.discard(pid)
+            salvar_impressos(impressos)
             log(f"Pedido #{pid} marcado como impresso no site.")
         else:
             log(f"Pedido #{pid} ficou pendente no site; vou avisar de novo na próxima rodada "
