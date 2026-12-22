@@ -55,6 +55,7 @@ Sin `DATA_DIR`, la base (`pizzaria.db`) y las fotos subidas quedan dentro del pr
 | `NEIGHBORHOOD_FEES` | No | Tasas por barrio en JSON, por ejemplo `{"piscinão de ramos": 3, "ramos": 10}` (es el valor por defecto). |
 | `SITE_URL` | Solo con dominio propio | Dirección pública del sitio, por ejemplo `https://midominio.com`. Se usa en el sitemap y al compartir. |
 | `GA_MEASUREMENT_ID` | No | Código `G-...` de Google Analytics. Sin él no hay medición; con él, solo carga si el cliente acepta las cookies. |
+| `NATAL` | No | Tema navideño (nieve, gorro, luces). Sin definir se activa solo del 1 de diciembre al 6 de enero; `1` lo fuerza y `0` lo apaga. |
 | `VAPID_SUBJECT` | No | Contacto para los avisos push. Las claves VAPID se generan solas y se guardan en la base. |
 | `API_RATE_LIMIT_MAX`, `API_RATE_LIMIT_WINDOW_S` | No | Límite general de la API por IP (por defecto 180 peticiones por 60 s). |
 | `FLASK_DEBUG`, `PORT` | No | Solo para ejecutar en local. |

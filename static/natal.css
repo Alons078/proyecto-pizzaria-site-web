@@ -1,0 +1,147 @@
+/* ============================================================
+   TEMA DE NATAL
+   Só é carregado durante a temporada (ver templates/_natal.html).
+   Tudo fica dentro de body.natal ou .tem-gorro, e os enfeites são
+   pseudo-elementos sem clique: nada aqui muda o tamanho da página.
+   ============================================================ */
+
+/* ---------- gorro do Papai Noel no mascote ---------- */
+
+/* O span abraça a imagem, então as porcentagens do gorro valem em
+   qualquer tamanho de logo. */
+.logo-wrap.tem-gorro {
+  position: relative;
+  display: block;
+  width: fit-content;
+  flex-shrink: 0;
+}
+.logo-wrap.tem-gorro > img { display: block; }
+.logo-wrap.tem-gorro > img[style*="display:none"],
+.logo-wrap.tem-gorro > img[style*="display: none"] { display: none; }
+.hero > .logo-wrap.tem-gorro { margin: 0 auto; }
+
+.logo-wrap.tem-gorro::after {
+  content: "";
+  position: absolute;
+  left: 45.6%;
+  top: -6.1%;
+  width: 40%;
+  aspect-ratio: 360 / 230;
+  background: url("/static/natal/gorro.svg") center / 100% 100% no-repeat;
+  transform: rotate(28deg);
+  transform-origin: 40.3% 73.9%;   /* meio da barra branca: o gorro gira apoiado na cabeça */
+  pointer-events: none;
+}
+.logo-wrap.tem-gorro:has(> img[style*="display:none"])::after,
+.logo-wrap.tem-gorro:has(> img[style*="display: none"])::after { display: none; }
+
+/* A entrada suave passa da imagem para o conjunto: logo e gorro sobem juntos. */
+.hero > .logo-wrap.tem-gorro { animation: fadeUpIn 0.7s cubic-bezier(0.16, 0.84, 0.44, 1) both; }
+.hero > .logo-wrap.tem-gorro > .logo-big { animation: none; }
+.hero > .logo-wrap.tem-gorro::after { animation: natal-gorro 5s ease-in-out infinite; }
+
+@keyframes natal-gorro {
+  0%, 100% { transform: rotate(26.5deg); }
+  50% { transform: rotate(30deg); }
+}
+
+/* Página 404: outro recorte do mesmo logo. */
+.logo-wrap.tem-gorro.gorro-404 { display: inline-block; }
+.logo-wrap.tem-gorro.gorro-404::after { left: 48.1%; top: -5.3%; width: 45.7%; }
+
+/* ---------- cordão de luzes no topo ---------- */
+
+/* Com barra de informações, o cordão pende dela; nas outras páginas, do topo.
+   Ele cabe no respiro do cabeçalho, sem encostar em texto ou botão. */
+body.natal > .info-bar { position: relative; }
+body.natal > .info-bar::before,
+body.natal > .info-bar::after,
+body.natal > header.top::before,
+body.natal > header.top::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 26px;
+  background: url("/static/natal/luzes.svg") center top / 240px 26px repeat-x;
+  pointer-events: none;
+}
+body.natal > .info-bar::before,
+body.natal > .info-bar::after { top: 100%; }
+body.natal > header.top::before,
+body.natal > header.top::after { top: env(safe-area-inset-top, 0px); }
+body.natal > .info-bar ~ header.top::before,
+body.natal > .info-bar ~ header.top::after { content: none; }
+
+body.natal > .info-bar::after,
+body.natal > header.top::after {
+  background-image: url("/static/natal/luzes-brilho.svg");
+  animation: natal-luzes 4.5s ease-in-out infinite;
+}
+
+@keyframes natal-luzes {
+  0%, 100% { opacity: 0.95; }
+  50% { opacity: 0.3; }
+}
+
+@media (max-width: 560px) {
+  body.natal > .info-bar::before,
+  body.natal > .info-bar::after,
+  body.natal > header.top::before,
+  body.natal > header.top::after { height: 16px; background-size: 148px 16px; }
+}
+
+/* ---------- raminho de azevinho nos títulos ---------- */
+
+body.natal .section-title::after {
+  content: "";
+  display: inline-block;
+  width: 30px;
+  height: 20px;
+  margin-left: 10px;
+  vertical-align: -2px;
+  background: url("/static/natal/azevinho.svg") center / contain no-repeat;
+}
+
+/* ---------- neve acumulada em cima dos cartões ---------- */
+
+/* Fica na borda e na margem interna do cartão, antes de chegar na foto. */
+body.natal .card,
+body.natal .promo-card { position: relative; }
+body.natal .card::before,
+body.natal .promo-card::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 6px;
+  right: 6px;
+  height: 14px;
+  border-radius: 8px;
+  background: url("/static/natal/neve-cartao.svg") left top / 120px 100%;
+  background-repeat: round no-repeat;
+  pointer-events: none;
+}
+body.natal .card-compact::before { top: -4px; height: 10px; }
+
+/* ---------- monte de neve no rodapé ---------- */
+
+body.natal footer.foot { position: relative; }
+body.natal footer.foot::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 28px;
+  background: url("/static/natal/neve-rodape.svg") center bottom / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+/* ---------- quem prefere menos movimento vê tudo parado ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .hero > .logo-wrap.tem-gorro,
+  .logo-wrap.tem-gorro::after,
+  body.natal > .info-bar::after,
+  body.natal > header.top::after { animation: none !important; }
+}

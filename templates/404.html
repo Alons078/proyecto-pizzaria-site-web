@@ -11,15 +11,16 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css?v=20261216d">
+{% include '_natal.html' %}
 </head>
-<body>
+<body{% if natal %} class="natal"{% endif %}>
 
 <header class="top">
   <div class="brand"><a href="/"><span>Rei Pizzaria</span></a></div>
 </header>
 
 <main class="not-found">
-  <img src="/static/stickers/rei-logo.webp" alt="Logo da Rei Pizzaria: uma fatia de pizza com coroa" width="220" height="220">
+  <span class="logo-wrap{% if natal %} tem-gorro gorro-404{% endif %}"><img src="/static/stickers/rei-logo.webp" alt="Logo da Rei Pizzaria: uma fatia de pizza com coroa" width="220" height="220"></span>
   <p class="not-found-code">Erro 404</p>
   <h1>Essa fatia não está no cardápio</h1>
   <p>O endereço pode ter sido digitado errado ou o produto saiu do cardápio.</p>

@@ -11,8 +11,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css?v=20261216d">
+{% include '_natal.html' %}
 </head>
-<body>
+<body{% if natal %} class="natal"{% endif %}>
 
 <div class="info-bar">
   <span id="info-delivery"></span>
@@ -22,7 +23,7 @@
 
 <header class="top">
   <div class="brand">
-    <img class="brand-logo" id="brand-logo" alt="Rei Pizzaria"{% if store.logo %} src="{{ light_photo(store.logo, 640) }}"{% else %} style="display:none;"{% endif %}>
+    <span class="logo-wrap{% if natal_hat(store.logo) %} tem-gorro{% endif %}"><img class="brand-logo" id="brand-logo" alt="Rei Pizzaria"{% if store.logo %} src="{{ light_photo(store.logo, 640) }}"{% else %} style="display:none;"{% endif %}></span>
     <span id="brand-name"{% if store.logo %} style="display:none;"{% endif %}>Rei Pizzaria</span>
   </div>
   <div id="sign" class="sign">
@@ -51,7 +52,7 @@
 </nav>
 
 <main class="hero">
-  <img class="logo-big" id="logo-big" alt="Logo da Rei Pizzaria" width="220" height="220"{% if store.logo %} src="{{ light_photo(store.logo, 640) }}" fetchpriority="high"{% else %} style="display:none;"{% endif %}>
+  <span class="logo-wrap{% if natal_hat(store.logo) %} tem-gorro{% endif %}"><img class="logo-big" id="logo-big" alt="Logo da Rei Pizzaria" width="220" height="220"{% if store.logo %} src="{{ light_photo(store.logo, 640) }}" fetchpriority="high"{% else %} style="display:none;"{% endif %}></span>
   <p class="eyebrow" id="post-eyebrow">post de hoje</p>
   <h1 id="post-title">{{ post.title or "Rei Pizzaria" }}</h1>
   <a class="main-cta" id="hero-cta" href="#pizzas-section">Ver cardápio e pedir</a>
