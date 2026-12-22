@@ -806,9 +806,28 @@ def _share_image(url):
     return light if light.startswith("/") else None
 
 
+# Tema de Natal (neve, gorro no logo, luzes): liga sozinho de 1º de dezembro a
+# 6 de janeiro, no horário da loja. NATAL=1 força ligado e NATAL=0 desliga.
+CHRISTMAS_MODE = os.environ.get("NATAL", "").strip()
+# O gorro foi desenhado na medida deste logo; com outro logo ele não aparece.
+CHRISTMAS_HAT_LOGO = "logo-transparente.png"
+
+
+def _is_christmas(today=None):
+    if CHRISTMAS_MODE in ("0", "1"):
+        return CHRISTMAS_MODE == "1"
+    today = today or db.now_store()
+    return today.month == 12 or (today.month == 1 and today.day <= 6)
+
+
+def _christmas_hat(logo):
+    return _is_christmas() and os.path.basename(str(logo or "")) == CHRISTMAS_HAT_LOGO
+
+
 @app.context_processor
 def _template_globals():
-    return {"site_name": SITE_NAME, "ga_id": GA_MEASUREMENT_ID, "light_photo": _light_photo_url}
+    return {"site_name": SITE_NAME, "ga_id": GA_MEASUREMENT_ID, "light_photo": _light_photo_url,
+            "natal": _is_christmas(), "natal_hat": _christmas_hat}
 
 
 @app.route("/")

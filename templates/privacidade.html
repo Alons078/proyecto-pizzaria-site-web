@@ -10,8 +10,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css?v=20261216d">
+{% include '_natal.html' %}
 </head>
-<body>
+<body{% if natal %} class="natal"{% endif %}>
 
 <header class="top">
   <div class="brand"><a href="/"><span>Rei Pizzaria</span></a></div>
