@@ -5,7 +5,7 @@ Agente de impressão da Rei Pizzaria (v3 - número da noite, mesa/retirada/entre
 O que este programa faz:
 1. Pergunta ao site, a cada poucos segundos, se chegou pedido novo.
 2. Formata o ticket (número do pedido NA NOITE, tipo MESA / RETIRADA /
-   ENTREGA, cliente, itens com ESCOLHA 1 / ESCOLHA 2 / OBS, resumo
+   ENTREGA, cliente, itens com sabores / borda / OBS, resumo
    financeiro) e manda direto para a impressora térmica pela fila RAW do
    Windows (ESC/POS).
 3. Depois de imprimir, avisa ao site que o pedido foi impresso.
@@ -296,25 +296,79 @@ def nome_do_cliente(pedido):
 #   "c" centralizado | "cb" centralizado negrito | "titulo" nome da loja
 #   "pedido" número grande centralizado | "tipo" faixa MESA/RETIRADA/ENTREGA
 #   "obs" observação (destacada)
-def escolhas(add, ramo, recuo_ramo, sabores, borda, item):
-    """Linhas '└─ ESCOLHA n: ...', '└─ BORDA: ...' e '└─ OBS: ...'."""
+
+# Categoria de cada produto do cardápio, para trocar "ESCOLHA n" por
+# "PIZZA n" ou "BEBIDA" nas promoções.
+_categorias = {}
+
+
+def categorias_do_cardapio(nomes):
+    """{nome: categoria}. Só consulta o site se aparecer um nome desconhecido."""
+    if any(n not in _categorias for n in nomes):
+        try:
+            r = requests.get(f"{SERVER_URL}/api/data", timeout=10)
+            r.raise_for_status()
+            for i in r.json().get("items", []):
+                _categorias[limpar(i.get("name")).upper()] = i.get("category")
+        except Exception as erro:
+            log(f"Aviso: não consegui ler o cardápio ({erro}).")
+    return _categorias
+
+
+def rotulos_da_promo(pizzas):
+    """Rótulo de cada posição e o mapa {número da ESCOLHA: novo rótulo}.
+    Rótulos com nome próprio (dado no admin) ficam como estão."""
+    rotulos, mapa, n_pizza = [], {}, 0
+    for pz in pizzas:
+        rotulo = limpar(pz.get("rotulo")).upper()
+        m = re.match(r"^ESCOLHA (\d+)\b(.*)$", rotulo)
+        if m:
+            sabores = [limpar(x).upper() for x in pz.get("sabores") or []]
+            cats = categorias_do_cardapio(sabores)
+            cat = next((cats[x] for x in sabores if x in cats), None)
+            if cat is None and m.group(2).strip():  # tem tamanho: é pizza
+                cat = "pizza"
+            if cat == "pizza":
+                n_pizza += 1
+                mapa[m.group(1)] = f"PIZZA {n_pizza}"
+                rotulo = mapa[m.group(1)] + m.group(2)
+            elif cat == "bebida":
+                mapa[m.group(1)] = rotulo = "BEBIDA"
+        rotulos.append(rotulo)
+    return rotulos, mapa
+
+
+def linhas_obs(add, prefixo, conteudo):
+    """OBS em linhas de largura total, para o fundo preto formar um bloco."""
+    for l in envolver(prefixo, conteudo, recuo=""):
+        add("obs", l.ljust(LARGURA_QUEBRA))
+
+
+def escolhas(add, ramo, recuo_ramo, sabores, borda, item, mapa=None):
+    """Linhas '└─ SABOR / SABOR', '└─ BORDA: ...' e o bloco 'OBS: ...'."""
     sabores = sabores or []
     if isinstance(sabores, str):
         sabores = [sabores]
-    for i, sabor in enumerate(sabores, start=1):
-        s = limpar(sabor).upper()
-        if s:
-            for l in envolver(f"{ramo}ESCOLHA {i}: ", s, recuo=recuo_ramo):
-                add("g", l)
+    sabores = [x for x in (limpar(v).upper() for v in sabores) if x]
+    if sabores:
+        juntos = ramo + " / ".join(sabores)
+        if len(juntos) <= LARGURA_QUEBRA:
+            add("g", juntos)
+        else:
+            for s in sabores:
+                for l in envolver(ramo, s, recuo=recuo_ramo):
+                    add("g", l)
     borda = limpar(borda)
     if borda:
         for l in envolver(f"{ramo}BORDA: ", borda.upper(), recuo=recuo_ramo):
             add("g", l)
     if item is not None:
-        obs = limpar(pega(item, "obs", "notes", "observacao"))
+        obs = limpar(pega(item, "obs", "notes", "observacao")).upper()
         if obs:
-            for l in envolver(f"{ramo}OBS: ", obs.upper(), recuo=""):
-                add("obs", l)
+            if mapa:
+                obs = re.sub(r"\bESCOLHA (\d+)\b",
+                             lambda m: mapa.get(m.group(1), m.group(0)), obs)
+            linhas_obs(add, "OBS: ", obs)
 
 
 def formatear_ticket(pedido):
@@ -394,11 +448,12 @@ def formatear_ticket(pedido):
 
         pizzas = item.get("pizzas") or []
         if pizzas:  # promoção: cada pizza com seu tamanho, sabores e borda
-            for pz in pizzas:
-                for l in envolver("   ", limpar(pz.get("rotulo")).upper()):
+            rotulos, mapa = rotulos_da_promo(pizzas)
+            for pz, rotulo in zip(pizzas, rotulos):
+                for l in envolver("   ", rotulo):
                     add("b", l)
                 escolhas(add, ramo, recuo_ramo, pz.get("sabores"), pz.get("borda"), None)
-            escolhas(add, ramo, recuo_ramo, None, None, item)
+            escolhas(add, ramo, recuo_ramo, None, None, item, mapa)
         else:
             escolhas(add, ramo, recuo_ramo, item.get("sabores"), item.get("borda"), item)
         add("n", "")
@@ -410,8 +465,7 @@ def formatear_ticket(pedido):
     obs_geral = limpar(pega(pedido, "notes", "obs", "observacao"))
     if obs_geral:
         add("n", sep)
-        for l in envolver("OBS DO PEDIDO: ", obs_geral.upper(), recuo=""):
-            add("obs", l)
+        linhas_obs(add, "OBS DO PEDIDO: ", obs_geral.upper())
 
     # ---- resumo financeiro ----
     add("n", sep2)
@@ -498,7 +552,10 @@ def linha_para_bytes(estilo, txt):
             corpo = INVERT_ON + corpo + INVERT_OFF
         return FONT_A + ALIGN_CENTER + corpo + ALIGN_LEFT + FONT_CORPO
     if estilo == "obs":
-        corpo = BOLD_ON + tamanho_letra(1, 2) + b + DOUBLE_OFF + BOLD_OFF
+        # entrelinha igual à altura da letra (3x): sem riscos brancos no bloco
+        altura = 3 * (17 if FONTE_CORPO == "B" else 24)
+        corpo = (ESC + b"3" + bytes([altura]) + BOLD_ON + tamanho_letra(1, 3) + b
+                 + DOUBLE_OFF + BOLD_OFF + ESC + b"2")
         return (INVERT_ON + corpo + INVERT_OFF) if DESTACAR_OBS else corpo
     return b
 
