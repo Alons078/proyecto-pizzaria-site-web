@@ -820,6 +820,20 @@ def _is_christmas(today=None):
     return today.month == 12 or (today.month == 1 and today.day <= 6)
 
 
+NEW_YEAR_MODE = os.environ.get("ANONOVO", "").strip()
+
+
+def _is_new_year(today=None):
+    """Enfeites de 2027: de 27/12 a 6/1. NATAL=1 força o Natal no lugar."""
+    if NEW_YEAR_MODE in ("0", "1"):
+        return NEW_YEAR_MODE == "1"
+    if CHRISTMAS_MODE == "1":
+        return False
+    today = today or db.now_store()
+    return (today.year, today.month, today.day) >= (2026, 12, 27) and (
+        today.year, today.month, today.day) <= (2027, 1, 6)
+
+
 def _christmas_hat(logo):
     return _is_christmas() and os.path.basename(str(logo or "")) == CHRISTMAS_HAT_LOGO
 
@@ -827,7 +841,9 @@ def _christmas_hat(logo):
 @app.context_processor
 def _template_globals():
     return {"site_name": SITE_NAME, "ga_id": GA_MEASUREMENT_ID, "light_photo": _light_photo_url,
-            "natal": _is_christmas(), "natal_hat": _christmas_hat}
+            "anonovo": _is_new_year(),
+            "natal": _is_christmas() and not _is_new_year(),
+            "natal_hat": lambda logo: _christmas_hat(logo) and not _is_new_year()}
 
 
 @app.route("/")
