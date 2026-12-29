@@ -32,12 +32,14 @@ import uuid
 import hashlib
 import hmac
 import secrets
+import sqlite3
 import ipaddress
 import json
 import math
 import base64
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 import db
@@ -741,7 +743,7 @@ def csp_report():
 # ---------- páginas ----------
 
 SITE_NAME = "Rei Pizzaria"
-LEGAL_UPDATED = "16 de dezembro de 2026"
+LEGAL_UPDATED = "28 de dezembro de 2026"
 
 
 def _site_url():
@@ -1087,7 +1089,8 @@ def cozinha():
 
 @app.route("/pedido/<token>")
 def acompanhar_pedido(token):
-    return render_template("pedido.html")
+    store = db.load_data(include_sales=False)["store"]
+    return render_template("pedido.html", whatsapp=_whatsapp_number(store))
 
 
 @app.route("/produto/<int:item_id>")
@@ -1167,6 +1170,7 @@ def get_item(item_id):
         "store": {
             "whatsapp_number": _whatsapp_number(data["store"]),
             "bordas": data["store"].get("bordas", []),
+            "logo": data["store"].get("logo") or "",   # final do envio do pedido
         },
     })
 
@@ -1185,6 +1189,7 @@ def get_promotion(promo_id):
         "store": {
             "whatsapp_number": _whatsapp_number(data["store"]),
             "bordas": data["store"].get("bordas", []),
+            "logo": data["store"].get("logo") or "",   # final do envio do pedido
         },
     })
 
@@ -1410,6 +1415,11 @@ def create_order():
     error = _contact_error(body)
     if error:
         return jsonify({"ok": False, "error": error}), 400
+    # Reenvio do mesmo pedido: antes do limite por telefone e da loja aberta,
+    # para que tentar de novo nunca falhe nem crie um pedido em dobro.
+    duplicate = _duplicate_order(_client_ref(body))
+    if duplicate:
+        return duplicate
     # Além do limite por IP: o mesmo telefone não manda pedidos sem parar.
     phone = re.sub(r"\D", "", str(body.get("customer_phone")))[-11:]
     if _rate_limited(f"order_phone:{phone}", ORDERS_PER_PHONE, 600):
@@ -1418,6 +1428,22 @@ def create_order():
 
 
 ORDERS_PER_PHONE = 6    # por 10 minutos
+
+
+def _client_ref(body):
+    """Chave de repetição gerada pelo navegador (ou None se não vier válida)."""
+    value = body.get("client_ref")
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9-]{16,64}", value):
+        return value
+    return None
+
+
+def _duplicate_order(client_ref):
+    existing = db.get_order_by_client_ref(client_ref) if client_ref else None
+    if not existing:
+        return None
+    return jsonify({"ok": True, "order_id": existing["id"], "track_token": existing["track_token"],
+                    "duplicate": True})
 
 
 def _contact_error(body):
@@ -1618,8 +1644,16 @@ def _create_order(body, staff=None):
         # Código secreto (impossível de adivinhar) para o cliente acompanhar
         # o pedido em /pedido/<código> sem precisar de login.
         "track_token": secrets.token_urlsafe(12),
+        "client_ref": None if staff else _client_ref(body),
     }
-    order_id = db.insert_order(order)
+    try:
+        order_id = db.insert_order(order)
+    except sqlite3.IntegrityError:
+        # Dois envios do mesmo pedido ao mesmo tempo: fica o primeiro.
+        duplicate = _duplicate_order(order["client_ref"])
+        if duplicate:
+            return duplicate
+        raise
     if staff:
         db.insert_staff_order(order_id, staff["sid"], staff["label"], order["created_at"])
     return jsonify({"ok": True, "order_id": order_id, "track_token": order["track_token"]})
@@ -1656,7 +1690,7 @@ def meus_pedidos():
     return render_template("meus_pedidos.html")
 
 
-MY_ORDERS_MAX_HITS = 120   # por IP a cada 10 min (ver /api/meus-pedidos)
+MY_ORDERS_MAX_HITS = 240   # por IP a cada 10 min (ver /api/meus-pedidos)
 
 CANCEL_TOO_LATE_MESSAGE = (
     "A cozinha já começou a preparar este pedido, então não dá mais para cancelar por aqui. "
@@ -1676,6 +1710,10 @@ def customer_cancel_order(token):
         return jsonify({"ok": True})
     if not db.cancel_order_by_token(token):
         return jsonify({"ok": False, "error": CANCEL_TOO_LATE_MESSAGE}), 409
+    try:   # foi o próprio cliente: não precisa avisar, só esquecer os aparelhos
+        db.delete_order_push_subs(order["id"])
+    except Exception as error:
+        app.logger.warning("push cliente: limpeza falhou: %s", type(error).__name__)
     return jsonify({"ok": True})
 
 
@@ -1709,6 +1747,7 @@ def my_orders():
             "items": order["items"],
             "total": order["total"],
             "stage": order["stage"],
+            "stage_updated_at": order["stage_updated_at"],
             "can_cancel": order["stage"] == "confirmado",
             "age_min": age_min,
         })
@@ -1759,6 +1798,7 @@ def kitchen_advance_order(order_id):
     updated["is_mesa"] = updated["delivery_type"] == STAFF_MESA_TYPE
     if updated["stage"] == "pronto" and updated["is_delivery"]:
         _notify_courier_ready(updated)
+    _notify_customer_stage(updated)
     return jsonify({"ok": True, "order": updated})
 
 
@@ -1853,8 +1893,10 @@ def courier_orders():
 def courier_pickup(order_id):
     """O entregador pegou o pedido pronto na cozinha e saiu para entregar
     ('pronto' -> 'em_rota'). O cliente vê "em rota" sozinho."""
-    if not db.courier_pickup_order(order_id):
+    updated = db.courier_pickup_order(order_id)
+    if not updated:
         return jsonify({"ok": False, "error": "Esse pedido já saiu ou não está mais pronto."}), 409
+    _notify_customer_stage(updated)
     return jsonify({"ok": True})
 
 
@@ -1871,6 +1913,7 @@ def courier_deliver_order(order_id):
     updated = db.advance_order_stage(order_id, "em_rota")
     if not updated:
         return jsonify({"ok": False, "error": "Esse pedido já foi confirmado ou não está mais em rota."}), 409
+    _notify_customer_stage(updated)
     return jsonify({"ok": True})
 
 
@@ -2065,6 +2108,153 @@ def _notify_courier_ready(order):
     threading.Thread(target=send_all, daemon=True).start()
 
 
+# ---------- avisos de status para o CLIENTE (push por pedido) ----------
+
+FINAL_STAGES = ("entregue", "cancelado")
+_customer_push_executor = None
+_customer_push_lock = threading.Lock()
+
+
+def _customer_push_text(stage, is_delivery):
+    """Texto do aviso. Sem nome nem endereço: aparece na tela bloqueada."""
+    if stage == "pronto":
+        return ("Seu pedido está pronto e já vai sair para entrega." if is_delivery
+                else "Seu pedido está pronto. Pode vir retirar!")
+    return {
+        "preparando": "Seu pedido está em preparação.",
+        "em_rota": "Seu pedido saiu para entrega.",
+        "entregue": "Pedido entregue. Bom apetite!",
+        "cancelado": "Seu pedido foi cancelado. Se tiver dúvida, fale com a pizzaria.",
+    }.get(stage)
+
+
+def _send_customer_push(order_id, stage):
+    """Roda na fila de avisos: manda a etapa para os aparelhos daquele pedido."""
+    try:
+        subs = db.list_order_push_subs(order_id)
+        if not subs:
+            return
+        info = db.get_order_push_info(order_id)
+        if not info or info["stage"] != stage:
+            return   # o pedido já mudou de novo: o aviso da etapa nova vem atrás
+        body = _customer_push_text(stage, info["delivery_type"] == db.DELIVERY_TYPE_VALUE)
+        if not body:
+            return
+        private_key, _ = _vapid_keys()
+        payload = json.dumps({
+            "title": f"Rei Pizzaria · Pedido #{order_id}",
+            "body": body,
+            "order_id": order_id,
+            "stage": stage,
+            "url": f"/pedido/{info['track_token']}",
+        }, ensure_ascii=False)
+        subject = _vapid_subject()
+        for sub_json in subs:
+            endpoint = ""
+            try:
+                sub = json.loads(sub_json)
+                endpoint = sub.get("endpoint", "")
+                webpush(
+                    subscription_info=sub,
+                    data=payload,
+                    vapid_private_key=private_key,
+                    vapid_claims={"sub": subject},   # dict novo: a biblioteca o altera
+                    ttl=3600,
+                    headers={"Urgency": "high", "Topic": f"pedido-{order_id}"},
+                    timeout=10,
+                )
+            except Exception as error:
+                # O texto do erro pode trazer o endereço do aparelho: só o código.
+                status = getattr(getattr(error, "response", None), "status_code", None)
+                if status in (404, 410):
+                    db.remove_push_endpoint_from_orders(endpoint)
+                else:
+                    app.logger.warning("push cliente: falha ao enviar (status %s, %s)", status, type(error).__name__)
+        if stage in FINAL_STAGES:
+            db.delete_order_push_subs(order_id)
+    except Exception as error:
+        app.logger.warning("push cliente: erro: %s", type(error).__name__)
+
+
+def _notify_customer_stage(order):
+    """Coloca o aviso na fila. Nunca falha nem atrasa o clique de quem avançou.
+    Um só trabalhador: os avisos saem na ordem das etapas."""
+    global _customer_push_executor
+    if webpush is None:
+        return
+    try:
+        with _customer_push_lock:
+            if _customer_push_executor is None:
+                _customer_push_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="push-cliente")
+        _customer_push_executor.submit(_send_customer_push, order["id"], order["stage"])
+    except Exception as error:
+        app.logger.warning("push cliente: não foi possível agendar: %s", type(error).__name__)
+
+
+@app.route("/cliente-sw.js")
+def customer_service_worker():
+    response = send_from_directory(os.path.join(BASE_PATH, "static"), "cliente-sw.js", mimetype="application/javascript")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.route("/api/push/key", methods=["GET"])
+def customer_push_key():
+    if webpush is None:
+        return jsonify({"ok": True, "enabled": False})
+    try:
+        return jsonify({"ok": True, "enabled": True, "key": _vapid_keys()[1]})
+    except Exception as error:
+        app.logger.warning("push cliente: erro nas chaves: %s", type(error).__name__)
+        return jsonify({"ok": True, "enabled": False})
+
+
+def _b64url_length(value):
+    if not isinstance(value, str) or len(value) > 200 or not re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", value):
+        return None
+    try:
+        raw = value.rstrip("=")
+        return len(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+    except ValueError:
+        return None
+
+
+@app.route("/api/pedido/<token>/push/subscribe", methods=["POST"])
+@rate_limit("order_push_subscribe", max_hits=20, window_seconds=600)
+def order_push_subscribe(token):
+    order = db.get_order_by_token(token)
+    if not order:
+        return jsonify({"ok": False, "error": "Pedido não encontrado."}), 404
+    if order["stage"] in FINAL_STAGES:
+        return jsonify({"ok": False, "error": "Este pedido já foi encerrado."}), 409
+    if webpush is None:
+        return jsonify({"ok": False, "error": "Os avisos não estão disponíveis agora."}), 503
+    sub = request.get_json(silent=True)
+    sub = sub if isinstance(sub, dict) else {}
+    endpoint = sub.get("endpoint")
+    keys = sub.get("keys")
+    if (not isinstance(endpoint, str) or len(endpoint) > 1000 or not _is_push_endpoint_allowed(endpoint)
+            or not isinstance(keys, dict)
+            or _b64url_length(keys.get("p256dh")) != 65 or _b64url_length(keys.get("auth")) != 16):
+        return jsonify({"ok": False, "error": "Inscrição inválida."}), 400
+    clean = {"endpoint": endpoint, "keys": {"p256dh": keys["p256dh"], "auth": keys["auth"]}}
+    db.save_order_push_sub(order["id"], endpoint, json.dumps(clean))
+    return jsonify({"ok": True})
+
+
+@app.route("/api/pedido/<token>/push/unsubscribe", methods=["POST"])
+@rate_limit("order_push_unsubscribe", max_hits=20, window_seconds=600)
+def order_push_unsubscribe(token):
+    order = db.get_order_by_token(token)
+    if not order:
+        return jsonify({"ok": False, "error": "Pedido não encontrado."}), 404
+    body = request.get_json(silent=True)
+    endpoint = body.get("endpoint") if isinstance(body, dict) else None
+    if isinstance(endpoint, str) and endpoint:
+        db.remove_order_push_sub(order["id"], endpoint)
+    return jsonify({"ok": True})
+
+
 @app.route("/entregador-sw.js")
 def courier_service_worker():
     """O service worker precisa ser servido da raiz do site para poder
@@ -2166,6 +2356,7 @@ def kitchen_cancel_order(order_id):
     updated = db.cancel_order(order_id)
     if not updated:
         return jsonify({"ok": False, "error": "Não foi possível cancelar (o pedido já saiu da lista ou já foi cancelado)."}), 409
+    _notify_customer_stage(updated)
     return jsonify({"ok": True})
 
 
@@ -2870,6 +3061,7 @@ def staff_mark_delivered(order_id):
     updated = db.advance_order_stage(order_id, "pronto")
     if not updated or updated["stage"] != "entregue":
         return jsonify({"ok": False, "error": "O pedido ainda não está pronto (ou já foi entregue)."}), 409
+    _notify_customer_stage(updated)
     return jsonify({"ok": True})
 
 

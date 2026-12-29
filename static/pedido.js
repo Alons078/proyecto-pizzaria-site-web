@@ -58,7 +58,9 @@ function render(order) {
 
   document.getElementById("t-content").innerHTML = `
     <div class="track-headline">${escapeHTML(headline(order))}</div>
-    ${cancelled ? "" : bar}
+    ${cancelled ? "" : bar}`;
+  // Embaixo do cartão de avisos, que fica logo depois da etapa.
+  document.getElementById("t-details").innerHTML = `
     <div class="track-summary">
       <h3>Resumo</h3>
       <ul>${items}</ul>
@@ -85,6 +87,9 @@ function render(order) {
   }
   lastStage = order.stage;
 
+  window.ReiAvisos?.ingest([{ ...order, token: TOKEN }]);
+  renderExtras(order, delivered);
+
   if (delivered) {
     if (poller) { poller.stop(); poller = null; }
   }
@@ -94,10 +99,12 @@ async function cancelOrder() {
   if (!window.confirm("Cancelar este pedido? Não dá para desfazer.")) return;
   const btn = document.getElementById("cancel-order-btn");
   if (btn) btn.disabled = true;
+  window.ReiAvisos?.selfCancel(TOKEN);
   try {
     const res = await fetch(`/api/pedido/${encodeURIComponent(TOKEN)}/cancelar`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
+      window.ReiAvisos?.selfCancel(TOKEN, false);
       const msg = document.getElementById("cancel-msg");
       if (msg) { msg.textContent = data.error || "Não foi possível cancelar."; msg.style.display = "block"; }
     }
@@ -114,6 +121,9 @@ async function load() {
     if (res.status === 404) {
       if (poller) { poller.stop(); poller = null; }
       document.getElementById("t-content").innerHTML = `<p class="product-warning">Pedido não encontrado. Confira o link.</p>`;
+      document.getElementById("t-details").innerHTML = "";
+      document.getElementById("t-extra").hidden = true;
+      document.getElementById("t-note").hidden = true;
       return;
     }
     const data = await res.json();
@@ -126,6 +136,91 @@ async function load() {
     console.error(error);
   }
 }
+
+/* ---------- cópia pelo WhatsApp e avisos (ficam fora de #t-content) ---------- */
+
+const WHATSAPP = document.getElementById("t-wa").dataset.whatsapp || "";
+let currentOrder = null;
+let pushStarted = false;
+
+function renderExtras(order, finished) {
+  currentOrder = order;
+  document.getElementById("t-wa").hidden = finished || !WHATSAPP;
+  document.getElementById("t-push").hidden = finished;
+  const note = document.getElementById("t-note");
+  note.hidden = finished;
+  note.textContent = `Seu pedido foi feito aqui no site. ${order.can_cancel ? "Acompanhe e cancele" : "Acompanhe"} por esta página.`;
+  // Aberto pelo ícone na tela de início (iPhone): guarda o pedido neste "app".
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  if (standalone && !cartOrderTokens().some((o) => o.token === TOKEN)) cartRememberOrder(TOKEN);
+  if (!finished && !pushStarted) startPush();
+}
+
+// Mensagem curta: sem nome, telefone nem endereço.
+document.getElementById("t-wa").addEventListener("click", () => {
+  if (!currentOrder) return;
+  const items = (currentOrder.items || []).map((it) => `• ${it.qty}x ${it.name}`).join("\n");
+  const message = `Olá! Fiz o pedido #${currentOrder.id} pelo site.\n\n${items}\n\n`
+    + `*Total: ${formatPrice(currentOrder.total)}*\n\nAcompanhar: ${location.origin}/pedido/${TOKEN}`;
+  window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+});
+
+function setPush(state, detail) {
+  const texts = {
+    ask: "Receba um aviso no celular quando o pedido mudar de etapa, mesmo com o site fechado.",
+    on: "🔔 Avisos ativados neste aparelho.",
+    denied: "🔕 As notificações estão bloqueadas. Libere nas configurações do navegador, em Notificações deste site, e recarregue a página.",
+    unsupported: "Este navegador não permite avisos com o site fechado. Deixe esta página aberta para acompanhar.",
+    ios: "No iPhone/iPad (iOS 16.4 ou mais novo): toque em Compartilhar → Adicionar à Tela de Início, abra pelo ícone e ative os avisos.",
+    wait: "Ativando…",
+    error: `⚠️ Não foi possível ativar os avisos. ${detail || ""}`,
+  };
+  document.getElementById("t-push-text").textContent = texts[state] || "";
+  const btn = document.getElementById("t-push-btn");
+  const labels = { ask: "Ativar avisos", on: "Desativar", error: "Tentar de novo" };
+  btn.hidden = !labels[state];
+  btn.textContent = labels[state] || "";
+  btn.classList.toggle("is-primary", state !== "on");
+  btn.dataset.state = state;
+}
+
+async function startPush() {
+  if (!window.ReiAvisos) return;
+  pushStarted = true;
+  const state = ReiAvisos.pushState();
+  if (state !== "granted") { setPush(state); return; }
+  setPush("wait");
+  try {
+    await ReiAvisos.subscribe(TOKEN);
+    setPush("on");
+  } catch (error) {
+    console.warn(error);
+    setPush("error", error && error.message);
+  }
+}
+
+document.getElementById("t-push-btn").addEventListener("click", async (event) => {
+  const turnOff = event.currentTarget.dataset.state === "on";
+  event.currentTarget.disabled = true;
+  const btn = event.currentTarget;
+  try {
+    if (turnOff) {
+      await ReiAvisos.disable(TOKEN);
+      setPush("ask");
+    } else {
+      // enable() pede a permissão antes de qualquer espera (exigência do iOS).
+      const state = await ReiAvisos.enable(TOKEN);
+      setPush(state === "granted" ? "on" : state);
+    }
+  } catch (error) {
+    console.warn(error);
+    setPush("error", error && error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+window.addEventListener("rei:pedido-status", () => { load(); });
 
 load();
 poller = LiveRefresh.every(load, 10000);

@@ -95,6 +95,7 @@ async function load() {
     });
     const data = await res.json();
     if (!res.ok || !data.ok) return;
+    window.ReiAvisos?.ingest(data.orders);
     const signature = JSON.stringify(data.orders);
     if (signature === lastSignature) return;
     lastSignature = signature;
@@ -127,10 +128,14 @@ async function cancelOrder(token, btn) {
   if (!window.confirm("Cancelar este pedido? Não dá para desfazer.")) return;
   btn.disabled = true;
   showMessage("");
+  window.ReiAvisos?.selfCancel(token);
   try {
     const res = await fetch(`/api/pedido/${encodeURIComponent(token)}/cancelar`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) showMessage(data.error || "Não foi possível cancelar.");
+    if (!res.ok || !data.ok) {
+      window.ReiAvisos?.selfCancel(token, false);
+      showMessage(data.error || "Não foi possível cancelar.");
+    }
   } catch (error) {
     console.error(error);
     showMessage("Sem conexão — tente de novo.");
@@ -139,5 +144,11 @@ async function cancelOrder(token, btn) {
   load();
 }
 
-load();
-poller = LiveRefresh.every(load, 10000);
+// Depois do WhatsApp o carrinho aponta para cá com "#ultimo": abre o pedido novo.
+const newest = location.hash === "#ultimo" && cartOrderTokens()[0];
+if (newest) {
+  location.replace(`/pedido/${encodeURIComponent(newest.token)}`);
+} else {
+  load();
+  poller = LiveRefresh.every(load, 10000);
+}

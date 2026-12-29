@@ -227,6 +227,16 @@ CREATE TABLE IF NOT EXISTS push_subs (
     created_at TEXT NOT NULL
 );
 
+-- Aparelhos de CLIENTES que pediram para ser avisados do status de um pedido.
+-- Separado de push_subs: o alarme do entregador manda para todas aquelas.
+CREATE TABLE IF NOT EXISTS order_push_subs (
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL,
+    sub_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (order_id, endpoint)
+);
+
 """
 
 
@@ -312,6 +322,12 @@ def init_db():
         conn.execute("ALTER TABLE orders ADD COLUMN server_total REAL")
         conn.commit()
 
+    # Chave de repetição: se o navegador reenviar o mesmo pedido (internet caiu
+    # na resposta), devolvemos o que já existe em vez de criar outro.
+    if "client_ref" not in existing_order_columns:
+        conn.execute("ALTER TABLE orders ADD COLUMN client_ref TEXT")
+        conn.commit()
+
     # Disponibilidade (produto "esgotado"): coluna nova na tabela items,
     # para bancos criados antes desse recurso existir. Todo item antigo
     # entra como disponível (1), pra não sumir nada do cardápio.
@@ -327,6 +343,7 @@ def init_db():
         "CREATE INDEX IF NOT EXISTS idx_orders_track_token ON orders(track_token)",
         "CREATE INDEX IF NOT EXISTS idx_orders_stage ON orders(stage)",
         "CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_ref ON orders(client_ref) WHERE client_ref IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_courier_deliveries_shift_id ON courier_deliveries(shift_id)",
         "CREATE INDEX IF NOT EXISTS idx_courier_shifts_closed_at ON courier_shifts(closed_at)",
     ):
@@ -966,8 +983,8 @@ def insert_order(order):
     try:
         cursor = conn.execute(
             """INSERT INTO orders
-            (created_at, customer_name, customer_phone, delivery_type, address, payment_method, notes, items_json, total, status, troco_paid_with, troco_amount, delivery_fee, stage, stage_updated_at, track_token, price_alert, server_total)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?, ?, ?, 'confirmado', ?, ?, ?, ?)""",
+            (created_at, customer_name, customer_phone, delivery_type, address, payment_method, notes, items_json, total, status, troco_paid_with, troco_amount, delivery_fee, stage, stage_updated_at, track_token, price_alert, server_total, client_ref)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?, ?, ?, 'confirmado', ?, ?, ?, ?, ?)""",
             (
                 order.get("created_at"),
                 order.get("customer_name", ""),
@@ -985,6 +1002,7 @@ def insert_order(order):
                 order.get("track_token"),
                 order.get("price_alert") or "",
                 order.get("server_total"),
+                order.get("client_ref"),
             ),
         )
         conn.commit()
@@ -994,6 +1012,16 @@ def insert_order(order):
         raise
     finally:
         conn.close()
+
+
+def get_order_by_client_ref(client_ref):
+    """{"id", "track_token"} do pedido já gravado com essa chave, ou None."""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT id, track_token FROM orders WHERE client_ref = ?", (client_ref,)).fetchone()
+    finally:
+        conn.close()
+    return {"id": row["id"], "track_token": row["track_token"]} if row else None
 
 
 def _order_row_to_dict(r):
@@ -1938,3 +1966,74 @@ def staff_order_session(order_id):
         return row["store_session_id"] if row else None
     finally:
         conn.close()
+
+
+# ---------- avisos de status para o cliente (push por pedido) ----------
+
+ORDER_PUSH_SUBS_MAX = 5      # aparelhos por pedido
+ORDER_PUSH_SUBS_DAYS = 2     # limpeza de inscrições antigas
+
+
+def save_order_push_sub(order_id, endpoint, sub_json):
+    old = (now_store() - timedelta(days=ORDER_PUSH_SUBS_DAYS)).isoformat(timespec="seconds")
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM order_push_subs WHERE created_at < ?", (old,))
+        conn.execute(
+            "INSERT OR REPLACE INTO order_push_subs (order_id, endpoint, sub_json, created_at) VALUES (?, ?, ?, ?)",
+            (order_id, endpoint, sub_json, datetime_now_iso()),
+        )
+        conn.execute(
+            "DELETE FROM order_push_subs WHERE order_id = ? AND endpoint NOT IN "
+            "(SELECT endpoint FROM order_push_subs WHERE order_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)",
+            (order_id, order_id, ORDER_PUSH_SUBS_MAX),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_order_push_subs(order_id):
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT sub_json FROM order_push_subs WHERE order_id = ?", (order_id,)).fetchall()
+    finally:
+        conn.close()
+    return [r["sub_json"] for r in rows]
+
+
+def remove_order_push_sub(order_id, endpoint):
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM order_push_subs WHERE order_id = ? AND endpoint = ?", (order_id, endpoint))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def remove_push_endpoint_from_orders(endpoint):
+    """O serviço de push disse que o aparelho não existe mais (404/410)."""
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM order_push_subs WHERE endpoint = ?", (endpoint,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_order_push_subs(order_id):
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM order_push_subs WHERE order_id = ?", (order_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_order_push_info(order_id):
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT stage, delivery_type, track_token FROM orders WHERE id = ?", (order_id,)).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row else None

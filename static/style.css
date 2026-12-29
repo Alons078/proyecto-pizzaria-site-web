@@ -4219,8 +4219,6 @@ body.dv { min-height: 100vh; }
 @media (max-width: 560px) {
   header.top { flex-direction: row; flex-wrap: wrap; gap: 10px 14px; padding: 16px 20px 12px; }
   header.top .brand { flex: 1 0 100%; justify-content: center; text-align: center; }
-  body:has(.logo-big[src]) header.top .brand { display: none; }   /* o logo grande já aparece logo abaixo */
-  .hero .logo-big { width: 132px; height: 132px; margin: 4px auto 12px; }
   .hero h1 { margin-bottom: 10px; }
   .hero p.lead { font-size: 16px; margin-bottom: 18px; }
   .hero .main-cta { margin-bottom: 18px; }
@@ -4241,3 +4239,86 @@ body.dv { min-height: 100vh; }
 }
 
 .k-item-obs { font-style: normal; font-weight: 700; color: var(--ember); }
+
+/* ---------- logo formado por números (static/logo-numeros.js) ---------- */
+
+/* O logo grande já aparece logo abaixo: não repete o pequeno no topo. */
+body:has(.logo-big[src]) header.top .brand { display: none; }
+
+/* O prefixo "main.hero >" vence os temas de fim de ano, que carregam depois. */
+main.hero > .logo-wrap.ln-wrap {
+  --ln-w: clamp(260px, 42vh, 400px);
+  --ln-fundo: .5;
+  position: relative;
+  display: block;
+  width: fit-content;
+  margin: 8px auto calc(var(--ln-w) * -.074);
+}
+@supports (height: 1svh) {
+  main.hero > .logo-wrap.ln-wrap { --ln-w: clamp(260px, 42svh, 400px); }
+}
+/* Depois do @supports, para valer no celular. */
+@media (max-width: 560px) {
+  main.hero > .logo-wrap.ln-wrap { --ln-w: min(72vw, 300px); }
+  /* Com a faixa de promoção aberta, encolhe para o botão do cardápio caber na tela. */
+  body:has(#promo-banner[style*="block"]) main.hero > .logo-wrap.ln-wrap { --ln-w: min(62vw, 250px); }
+}
+
+/* Espaço para os chapéus, que sobem acima do logo. */
+main.hero > .logo-wrap.ln-wrap.an-chapeu { margin-top: calc(var(--ln-w) * .14 + 4px); }
+main.hero > .logo-wrap.ln-wrap.tem-gorro { margin-top: calc(var(--ln-w) * .07 + 4px); }
+
+/* Sem !important: sem logo, o display:none inline precisa continuar valendo. */
+main.hero > .logo-wrap.ln-wrap > .logo-big {
+  display: block;
+  width: var(--ln-w);
+  max-width: none;
+  height: auto;
+  margin: 0;
+}
+
+/* Sem z-index: o chapéu (::after) vem depois no DOM e fica por cima. */
+.ln-canvas {
+  display: none;
+  position: absolute;
+  left: -18%;
+  top: -18%;
+  width: 136%;
+  height: 136%;
+  max-width: none;
+  pointer-events: none;
+}
+.ln-wrap.ln-ativo > .ln-canvas { display: block; }
+
+/* animation:none é necessário: o fadeUpIn "both" prenderia a opacidade em 1. */
+main.hero > .logo-wrap.ln-wrap.ln-ativo > .logo-big {
+  animation: none;
+  opacity: 0;
+  transition: opacity .4s;
+}
+main.hero > .logo-wrap.ln-wrap.ln-ativo.ln-formado > .logo-big { opacity: var(--ln-fundo); }
+
+main.hero > .logo-wrap.ln-wrap::after { transition: opacity .3s; }
+main.hero > .logo-wrap.ln-wrap.ln-ativo:not(.ln-formado)::after { opacity: 0; }
+
+.ln-repetir {
+  position: absolute;
+  right: 0;
+  bottom: 6%;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.ln-repetir[hidden] { display: none; }
+.ln-repetir svg { width: 18px; height: 18px; }
+.ln-repetir:hover { color: var(--queijo); }
+.ln-repetir:focus-visible { color: var(--queijo); outline: 2px solid var(--queijo); outline-offset: -4px; }

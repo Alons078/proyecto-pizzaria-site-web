@@ -169,12 +169,12 @@ function cartFormatPrice(value) {
  * pelo botão "Pagar agora" na página do produto, pra não duplicar o texto
  * do pedido em dois lugares.
  */
-function cartOrderMessage(cart, total, checkout) {
+function cartOrderMessage(cart, total, checkout, { intro, footer } = {}) {
   const lines = cart.map((line) =>
     `• ${line.qty}x ${line.name} — ${cartFormatPrice(line.unit_price * line.qty)}`
   );
 
-  let message = `Olá! Gostaria de fazer o seguinte pedido:\n\n`;
+  let message = `${intro || "Olá! Gostaria de fazer o seguinte pedido:"}\n\n`;
   message += lines.join("\n");
   message += "\n\n";
   // checkout.deliveryFeeText: "R$ 5,00" (calculada) ou "a combinar" (não deu
@@ -196,13 +196,10 @@ function cartOrderMessage(cart, total, checkout) {
     message += `Troco para: ${cartFormatPrice(checkout.trocoPaidWith)} (troco de ${cartFormatPrice(checkout.trocoAmount)})\n`;
   }
   if (checkout.notes) message += `Observações: ${checkout.notes}\n`;
+  if (footer) message += `\n${footer}\n`;
   return message;
 }
 
-/* Manda o pedido para o servidor (para o agente de impressão térmica
- * pegar), mas sem travar o cliente: mesmo que isso falhe (sem internet no
- * momento, servidor fora do ar), o pedido continua indo pelo WhatsApp
- * normalmente — só não vai sair impresso sozinho. */
 /* Cópia leve (WebP) de uma foto enviada pelo admin; outros endereços ficam
  * iguais. O servidor gera a cópia (fotos.py) e, se falhar, usa a original. */
 function fotoLeve(url, width) {
@@ -228,7 +225,33 @@ function cartContactError({ name, phone, delivery, address }) {
   return null;
 }
 
-function cartRegisterOrder(cart, checkout) {
+/* Código único de cada tentativa de pedido: se a resposta se perder e o
+ * cliente tentar de novo, o servidor devolve o mesmo pedido em vez de duplicar. */
+const CART_REF_KEY = "rey_client_ref";
+const CART_REF_TTL_MS = 60 * 60 * 1000;   // depois disso, o mesmo carrinho é um pedido novo
+let cartRefMemory = null;
+
+function cartClientRef(signature) {
+  let saved = cartRefMemory;
+  try { saved = JSON.parse(sessionStorage.getItem(CART_REF_KEY)) || saved; } catch (_) { /* sem storage */ }
+  if (saved && saved.signature === signature && Date.now() - saved.at < CART_REF_TTL_MS) return saved.ref;
+  const ref = window.crypto.randomUUID
+    ? window.crypto.randomUUID()
+    : Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  cartRefMemory = { signature, ref, at: Date.now() };
+  try { sessionStorage.setItem(CART_REF_KEY, JSON.stringify(cartRefMemory)); } catch (_) { /* sem storage */ }
+  return ref;
+}
+
+function cartForgetClientRef() {
+  cartRefMemory = null;
+  try { sessionStorage.removeItem(CART_REF_KEY); } catch (_) { /* sem storage */ }
+}
+
+/* Registra o pedido no servidor. Sempre resolve com
+ * { ok, token, orderId, error, kind }. kind: "refused" (o servidor recusou) ou
+ * "uncertain" (não dá para saber se o pedido entrou). */
+async function cartRegisterOrder(cart, checkout) {
   cartFlag(DRINKS_OFF_KEY, false);   // pedido novo: a sugestão de bebidas volta a aparecer
   const payload = {
     // type/id/sel: a escolha detalhada (tamanho, sabores, borda...). O servidor
@@ -244,53 +267,35 @@ function cartRegisterOrder(cart, checkout) {
     troco_paid_with: checkout.trocoPaidWith,
     website: checkout.website || "",   // campo escondido contra robôs
   };
-  // Devolve uma Promise com o código de acompanhamento (ou null se falhar;
-  // nesse caso o motivo fica em cartRegisterError, para cartGoToTracking avisar).
-  cartRegisterError = "";
-  return fetch("/api/pedidos", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  })
-    .then((res) => res.json().catch(() => null).then((result) => ({ res, result })))
-    .then(({ res, result }) => {
-      if (result && result.ok && result.track_token) {
-        cartRememberOrder(result.track_token);
-        return result.track_token;
-      }
-      cartRegisterError = (result && result.error) || `O servidor não respondeu direito (erro ${res.status}).`;
-      return null;
-    })
-    .catch((error) => {
-      console.error("Não foi possível registrar o pedido para impressão:", error);
-      cartRegisterError = "Sem conexão com o servidor.";
-      return null;
+  payload.client_ref = cartClientRef(JSON.stringify(payload));
+
+  const uncertain = { ok: false, kind: "uncertain", error: "" };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch("/api/pedidos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
     });
-}
-
-/* Motivo da última falha ao registrar o pedido ("" se deu certo). */
-let cartRegisterError = "";
-
-/* O pedido já foi pelo WhatsApp, mas não ficou registrado (sem acompanhamento
- * nem impressão automática): avisa o cliente, sem bloquear nada. */
-function cartShowRegisterAlert(reason) {
-  document.querySelectorAll(".order-success-overlay").forEach((el) => el.remove());
-  if (document.getElementById("order-register-alert")) return;
-  const box = document.createElement("div");
-  box.id = "order-register-alert";
-  box.className = "order-register-alert";
-  box.setAttribute("role", "alert");
-  const text = document.createElement("p");
-  text.textContent = "Seu pedido foi enviado pelo WhatsApp, mas não ficou registrado no acompanhamento online. "
-    + (reason ? reason + " " : "")
-    + "Confirme o pedido com a pizzaria pelo WhatsApp.";
-  const close = document.createElement("button");
-  close.type = "button";
-  close.className = "item-toggle-all";
-  close.textContent = "Entendi";
-  close.addEventListener("click", () => box.remove());
-  box.append(text, close);
-  document.body.appendChild(box);
+    const result = await res.json().catch(() => null);
+    if (res.ok && result && result.ok && result.track_token) {
+      cartRememberOrder(result.track_token);
+      cartForgetClientRef();
+      return { ok: true, token: result.track_token, orderId: result.order_id };
+    }
+    if ([400, 403, 409].includes(res.status) && result && result.error) {
+      return { ok: false, kind: "refused", error: result.error };
+    }
+    // 429: mostra o motivo (muitos pedidos seguidos, por exemplo).
+    return res.status === 429 && result && result.error ? { ...uncertain, error: result.error } : uncertain;
+  } catch (error) {
+    console.error("Não foi possível registrar o pedido:", error);
+    return uncertain;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /* ---------- acompanhamento do pedido (confirmado → pronto → em rota) ----------
@@ -322,22 +327,6 @@ function cartRememberOrder(token) {
 function cartLastOrder() {
   const last = cartOrderTokens()[0];
   return last && Date.now() - last.at <= CART_PILL_TTL_MS ? last : null;
-}
-
-function cartGoToTracking(orderPromise) {
-  /* Espera pelo menos esse tempo antes de trocar a página. Se navegarmos
-   * cedo demais (ex.: quando o servidor responde rápido), a troca de página
-   * pode interromper no meio do caminho a transição do navegador para o
-   * WhatsApp — e o app abre vazio, sem a mensagem do pedido. Esperando um
-   * pouco garante que a troca para o WhatsApp já terminou antes de mexer
-   * nesta aba. */
-  const MIN_DELAY_MS = 1200;
-  const minDelay = new Promise((resolve) => setTimeout(resolve, MIN_DELAY_MS));
-
-  Promise.all([Promise.resolve(orderPromise), minDelay]).then(([token]) => {
-    if (token) window.location.href = `/pedido/${token}`;
-    else cartShowRegisterAlert(cartRegisterError);
-  });
 }
 
 function cartShowTrackingPill() {

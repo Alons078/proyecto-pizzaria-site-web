@@ -5,11 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" sizes="96x96" href="/static/favicon-96.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rei Pizzaria">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="/static/entregador-icon-192.png">
 <title>Acompanhar pedido · Rei Pizzaria</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css?v=20261216d">
+<link rel="stylesheet" href="/static/pedido-avisos.css?v=20261228b">
 {% include '_natal.html' %}
 </head>
 <body{% if natal %} class="natal"{% endif %}>
@@ -23,11 +29,23 @@
 <main class="cart-page">
   <a href="/" class="product-back">← Voltar ao cardápio</a>
   <h1 class="product-title" id="t-title">Seu pedido</h1>
+  <p class="t-site-note" id="t-note">Seu pedido foi feito aqui no site. Acompanhe e cancele por esta página.</p>
   <div id="t-content"><p class="login-sub">Carregando...</p></div>
+  <div class="t-extra" id="t-extra">
+    <section class="t-push" id="t-push" aria-live="polite" hidden>
+      <h3>Avisos do pedido</h3>
+      <p id="t-push-text"></p>
+      <button type="button" class="pe-btn is-primary" id="t-push-btn" hidden></button>
+    </section>
+    <button type="button" class="pe-btn" id="t-wa" data-whatsapp="{{ whatsapp or '' }}" hidden>Enviar pelo WhatsApp</button>
+  </div>
+  <div id="t-details"></div>
 </main>
 
 <script src="/static/live.js"></script>
-<script src="/static/pedido.js?v=20261216d"></script>
+<script src="/static/cart.js?v=20261228b"></script>
+<script src="/static/notificacoes.js?v=20261228h"></script>
+<script src="/static/pedido.js?v=20261228b"></script>
 <script src="/static/assistente.js?v=20261216d" defer></script>
 </body>
 </html>

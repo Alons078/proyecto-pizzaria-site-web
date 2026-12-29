@@ -1,5 +1,5 @@
 /* Página do carrinho: revisar itens, ajustar quantidades e fechar o pedido
- * gerando uma mensagem de WhatsApp para o cliente enviar à pizzaria. */
+ * registra o pedido no site e manda uma cópia pelo WhatsApp. */
 
 function escapeHTML(value) {
   return String(value ?? "")
@@ -173,7 +173,8 @@ function renderCart() {
     </div>
 
     <p class="checkout-hint">Ao confirmar, você concorda com os <a href="/termos" target="_blank">Termos</a> e a <a href="/privacidade" target="_blank">Política de Privacidade</a>.</p>
-    <a href="#" class="checkout-btn${storeInfo.is_open === false ? " is-disabled" : ""}" id="checkout-btn"${storeInfo.is_open === false ? ' aria-disabled="true"' : ""}>📲 Confirmar pedido pelo WhatsApp</a>
+    <p class="order-site-note">Seu pedido é feito aqui no site e você acompanha por aqui. O WhatsApp recebe só uma cópia.</p>
+    <a href="#" class="checkout-btn${storeInfo.is_open === false ? " is-disabled" : ""}" id="checkout-btn"${storeInfo.is_open === false ? ' aria-disabled="true"' : ""}>🍕 Fazer pedido</a>
     ${storeInfo.is_open === false ? `<p class="store-closed-notice">🔒 A loja está fechada agora${storeInfo.hours && storeInfo.hours.open ? ` — abre às ${escapeHTML(storeInfo.hours.open)}` : ""}. Não é possível fechar pedidos fora do horário de funcionamento.</p>` : ""}
     <p class="product-warning" id="checkout-warning" role="alert"></p>
   `;
@@ -350,11 +351,11 @@ function renderCart() {
     if (dups.length && duplicatesOkFor !== signature) {
       showDuplicatesModal(dups, () => {
         duplicatesOkFor = signature;
-        sendToWhatsApp(cart, total, feeCtl);
+        enviarPedido(cart, total, feeCtl);
       });
       return;
     }
-    sendToWhatsApp(cart, total, feeCtl);
+    enviarPedido(cart, total, feeCtl);
   });
   restoreCheckoutForm(formSnap);
 }
@@ -408,39 +409,7 @@ function showDuplicatesModal(dups, onConfirm) {
   overlay.querySelector(".dup-ok").focus();
 }
 
-/* Tela de "pedido enviado": aparece por cima da página enquanto o
- * navegador troca para o WhatsApp e depois nos leva ao acompanhamento
- * (esse intervalo já existe em cartGoToTracking, então aproveitamos ele
- * pra mostrar a confirmação em vez de deixar a tela parada). */
-function showOrderSuccessOverlay() {
-  const overlay = document.createElement("div");
-  overlay.className = "order-success-overlay";
-  overlay.innerHTML = `
-    <svg class="order-success-check" width="88" height="88" viewBox="0 0 90 90" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="45" cy="45" r="38"></circle>
-      <path d="M28 46 L40 58 L64 32"></path>
-    </svg>
-    <p class="order-success-text">Pedido enviado! 🎉<br>Te levando para o acompanhamento…</p>
-  `;
-  document.body.appendChild(overlay);
-
-  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const colors = ["#ff7a3d", "#ffd166", "#06d6a0", "#ef476f", "#118ab2"];
-    for (let i = 0; i < 26; i++) {
-      const piece = document.createElement("span");
-      piece.className = "confetti-piece";
-      piece.style.left = `${Math.random() * 100}vw`;
-      piece.style.background = colors[i % colors.length];
-      piece.style.animationDuration = `${1.1 + Math.random() * 0.9}s`;
-      piece.style.animationDelay = `${Math.random() * 0.3}s`;
-      document.body.appendChild(piece);
-      setTimeout(() => piece.remove(), 2500);
-    }
-  }
-  return overlay;
-}
-
-function sendToWhatsApp(cart, subtotal, feeCtl) {
+function enviarPedido(cart, subtotal, feeCtl) {
   const warningEl = document.getElementById("checkout-warning");
 
   if (storeInfo.is_open === false) {
@@ -449,11 +418,6 @@ function sendToWhatsApp(cart, subtotal, feeCtl) {
   }
 
   const phone = String(storeInfo.whatsapp_number || "").replace(/\D/g, "");
-
-  if (!phone) {
-    warningEl.textContent = "A pizzaria ainda não configurou um número de WhatsApp. Entre em contato diretamente.";
-    return;
-  }
 
   const name = document.getElementById("checkout-name").value.trim();
   const customerPhone = document.getElementById("checkout-phone").value.trim();
@@ -517,8 +481,6 @@ function sendToWhatsApp(cart, subtotal, feeCtl) {
     trocoAmount = trocoPaidWith - total;
   }
   warningEl.textContent = "";
-  document.getElementById("checkout-btn").classList.add("is-loading");
-  showOrderSuccessOverlay();
 
   const checkout = {
     name, phone: customerPhone, delivery, address, payment, notes, trocoPaidWith, trocoAmount,
@@ -526,19 +488,12 @@ function sendToWhatsApp(cart, subtotal, feeCtl) {
     website: document.getElementById("checkout-website").value,
   };
 
-  /* Manda o pedido para o servidor (para o agente de impressão térmica
-   * pegar), mas sem travar o cliente: mesmo que isso falhe (sem
-   * internet no momento, servidor fora do ar), o pedido continua indo
-   * pelo WhatsApp normalmente — só não vai sair impresso sozinho. */
-  const orderPromise = cartRegisterOrder(cart, checkout);
-  window.reiTrack?.("pedido_enviado");
-
-  const message = cartOrderMessage(cart, total, checkout);
-  const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-  window.open(url, "_blank");
-  cartClear();
-  renderCart();
-  cartGoToTracking(orderPromise);
+  // O carrinho só é esvaziado depois que o servidor confirma o pedido.
+  reiEnviarPedido({
+    cart, checkout, total, phone, logo: storeInfo.logo,
+    button: document.getElementById("checkout-btn"),
+    onRegistered: () => { cartClear(); renderCart(); },
+  });
 }
 
 loadStoreInfo()

@@ -239,7 +239,7 @@ function renderPromotion(promo, items) {
         <input type="number" id="buy-now-troco" placeholder="Ex.: 100" min="0" step="0.01" inputmode="decimal">
         <p class="troco-result" id="buy-now-troco-result"></p>
       </div>
-      <a href="#" class="checkout-btn" id="buy-now-confirm">📲 Confirmar pedido pelo WhatsApp</a>
+      <a href="#" class="checkout-btn" id="buy-now-confirm">🍕 Fazer pedido</a>
       <p class="product-warning" id="buy-now-warning"></p>
     </div>
   `;
@@ -492,11 +492,6 @@ function buyNowConfirm(event) {
   const warningEl = document.getElementById("buy-now-warning");
   const phone = String(storeInfo.whatsapp_number || "").replace(/\D/g, "");
 
-  if (!phone) {
-    warningEl.textContent = "A pizzaria ainda não configurou um número de WhatsApp. Entre em contato diretamente.";
-    return;
-  }
-
   const customerName = document.getElementById("buy-now-name").value.trim();
   const customerPhone = document.getElementById("buy-now-phone").value.trim();
   const delivery = document.getElementById("buy-now-delivery").value;
@@ -567,11 +562,10 @@ function buyNowConfirm(event) {
     deliveryFeeText: buyNowFee ? buyNowFee.feeText() : null,
   };
 
-  const orderPromise = cartRegisterOrder([line], checkout);
-  const message = cartOrderMessage([line], total, checkout);
-  const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-  window.open(url, "_blank");
-  cartGoToTracking(orderPromise);
+  reiEnviarPedido({
+    cart: [line], checkout, total, phone, logo: storeInfo.logo,
+    button: document.getElementById("buy-now-confirm"),
+  });
 }
 
 loadPromotion();

@@ -10,7 +10,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261216d">
+<link rel="stylesheet" href="/static/style.css?v=20261228">
+<link rel="stylesheet" href="/static/pedido-avisos.css?v=20261228b">
 {% include '_natal.html' %}
 </head>
 <body{% if natal %} class="natal"{% endif %}>
@@ -52,7 +53,7 @@
 </nav>
 
 <main class="hero">
-  <span class="logo-wrap{% if natal_hat(store.logo) %} tem-gorro{% endif %}"><img class="logo-big" id="logo-big" alt="Logo da Rei Pizzaria" width="220" height="220"{% if store.logo %} src="{{ light_photo(store.logo, 640) }}" fetchpriority="high"{% else %} style="display:none;"{% endif %}></span>
+  <span class="logo-wrap ln-wrap{% if natal_hat(store.logo) %} tem-gorro{% endif %}"><img class="logo-big" id="logo-big" alt="Logo da Rei Pizzaria" width="220" height="220"{% if store.logo %} src="{{ light_photo(store.logo, 640) }}" fetchpriority="high"{% else %} style="display:none;"{% endif %}></span>
   <p class="eyebrow" id="post-eyebrow">post de hoje</p>
   <h1 id="post-title">{{ post.title or "Rei Pizzaria" }}</h1>
   <a class="main-cta" id="hero-cta" href="#pizzas-section">Ver cardápio e pedir</a>
@@ -95,11 +96,13 @@
 {% include '_rodape.html' %}
 {% include '_aviso_cookies.html' %}
 
-<script src="/static/cart.js?v=20261216d"></script>
+<script src="/static/cart.js?v=20261228b"></script>
 <script src="/static/live.js"></script>
 <script src="/static/client.js?v=20261216d"></script>
+<script src="/static/notificacoes.js?v=20261228h"></script>
 {% include '_medicao.html' %}
 <script src="/static/assistente.js?v=20261216d" defer></script>
 <script src="/static/animations.js?v=20261216d" defer></script>
+<script src="/static/logo-numeros.js?v=20261228c" defer></script>
 </body>
 </html>

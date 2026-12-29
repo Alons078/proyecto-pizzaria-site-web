@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;1,600&family=Space+Mono&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css?v=20261216d">
+<link rel="stylesheet" href="/static/pedido-avisos.css?v=20261228b">
 {% include '_natal.html' %}
 </head>
 <body{% if natal %} class="natal"{% endif %}>
@@ -23,16 +24,17 @@
 <main class="cart-page">
   <a href="/" class="product-back">← Voltar ao cardápio</a>
   <h1 class="product-title">Meus pedidos</h1>
-  <p class="field-hint">Mostra os pedidos feitos neste aparelho nos últimos 2 dias. Você pode cancelar um pedido enquanto a cozinha ainda não começou a preparar.</p>
+  <p class="field-hint">Mostra os pedidos feitos neste aparelho nas últimas 9 horas. Você pode cancelar um pedido enquanto a cozinha ainda não começou a preparar.</p>
   <p class="product-warning" id="mp-msg" style="display:none;"></p>
   <div id="mp-list"><p class="login-sub">Carregando...</p></div>
 </main>
 
 {% include '_rodape.html' %}
 
-<script src="/static/cart.js?v=20261216d"></script>
+<script src="/static/cart.js?v=20261228b"></script>
 <script src="/static/live.js"></script>
-<script src="/static/meus_pedidos.js"></script>
+<script src="/static/notificacoes.js?v=20261228h"></script>
+<script src="/static/meus_pedidos.js?v=20261228b"></script>
 <script src="/static/assistente.js?v=20261216d" defer></script>
 </body>
 </html>
