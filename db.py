@@ -576,6 +576,12 @@ def load_data(include_sales=True):
         "pix_name": store_row["pix_name"],
         "pix_city": store_row["pix_city"],
     } if store_row else {}
+    if store:
+        options_conn = get_connection()
+        try:
+            store["order_options"] = _order_options(options_conn)
+        finally:
+            options_conn.close()
 
     today_post = {
         "title": post_row["title"],
@@ -936,6 +942,33 @@ def set_store_force_status(force_status):
     try:
         conn.execute("UPDATE store SET force_status = ? WHERE id = 1", (_bool_to_int_or_none(force_status),))
         conn.commit()
+    finally:
+        conn.close()
+
+
+def _order_options(conn):
+    """Entrega, retirada e categorias desligadas pelo admin."""
+    row = conn.execute("SELECT value FROM meta WHERE key = 'order_options'").fetchone()
+    saved = json.loads(row["value"]) if row else {}
+    return {"delivery": saved.get("delivery", True), "pickup": saved.get("pickup", True),
+            "off": saved.get("off", [])}
+
+
+def set_order_option(key, enabled):
+    """key: "delivery", "pickup" ou o nome de uma categoria."""
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        options = _order_options(conn)
+        if key in ("delivery", "pickup"):
+            options[key] = enabled
+        else:
+            off = set(options["off"]) - {key}
+            options["off"] = sorted(off if enabled else off | {key})
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('order_options', ?)",
+                     (json.dumps(options),))
+        conn.commit()
+        return options
     finally:
         conn.close()
 

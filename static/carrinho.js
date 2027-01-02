@@ -180,6 +180,7 @@ function renderCart() {
   `;
 
   const deliverySelect = document.getElementById("checkout-delivery");
+  cartApplyOrderModes(deliverySelect, storeInfo.order_options);
   const addressField = document.getElementById("address-field");
   const toggleAddressField = () => {
     addressField.style.display = deliverySelect.value === "Entrega (delivery)" ? "block" : "none";

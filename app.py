@@ -1136,6 +1136,44 @@ def carrinho():
 
 # ---------- API pública (vista do cliente) ----------
 
+def _categories_off(data):
+    return set(data["store"].get("order_options", {}).get("off", []))
+
+
+def _hide_disabled(data, items):
+    """Na visão pública, produto de categoria desligada conta como indisponível."""
+    off = _categories_off(data)
+    return [{**i, "available": False} if i.get("category") in off else i for i in items]
+
+
+def _uses_disabled_category(entry, data):
+    off = _categories_off(data)
+    if not off:
+        return False
+
+    def as_id(value):
+        # mesma conversão do price_line: "01" e 1.5 valem 1
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    categories = {int(i["id"]): i.get("category") for i in data["items"]}
+    sel = entry.get("sel") if isinstance(entry.get("sel"), dict) else {}
+    split = sel.get("split_ids") if isinstance(sel.get("split_ids"), list) else []
+    refs = [*split]
+    if entry.get("type") == "promotion":
+        promo = next((p for p in data["promotions"] if int(p["id"]) == as_id(entry.get("id"))), None)
+        if promo and any(isinstance(s, dict) and s.get("category") in off for s in promo.get("slots") or []):
+            return True
+        for slot in sel.get("slots") if isinstance(sel.get("slots"), list) else []:
+            if isinstance(slot, dict) and isinstance(slot.get("ids"), list):
+                refs += slot["ids"]
+    else:
+        refs.append(entry.get("id"))
+    return any(categories.get(as_id(ref)) in off for ref in refs)
+
+
 @app.route("/api/data", methods=["GET"])
 def get_data():
     """Dados públicos para a vista do cliente. Não inclui turnos, senhas nem vendas."""
@@ -1148,7 +1186,7 @@ def get_data():
     public = {
         "store": public_store,
         "today_post": data["today_post"],
-        "items": data["items"],
+        "items": _hide_disabled(data, data["items"]),
         "promotions": data["promotions"],
         "pizza_sizes": data["pizza_sizes"],
         "sections": data["sections"],
@@ -1165,12 +1203,13 @@ def get_item(item_id):
         return jsonify({"ok": False, "error": "Produto não encontrado."}), 404
     return jsonify({
         "ok": True,
-        "item": item,
+        "item": _hide_disabled(data, [item])[0],
         "pizza_sizes": data["pizza_sizes"] if item.get("category") == "pizza" else [],
         "store": {
             "whatsapp_number": _whatsapp_number(data["store"]),
             "bordas": data["store"].get("bordas", []),
             "logo": data["store"].get("logo") or "",   # final do envio do pedido
+            "order_options": data["store"].get("order_options"),
         },
     })
 
@@ -1185,11 +1224,12 @@ def get_promotion(promo_id):
     return jsonify({
         "ok": True,
         "promotion": promo,
-        "items": data["items"],
+        "items": _hide_disabled(data, data["items"]),
         "store": {
             "whatsapp_number": _whatsapp_number(data["store"]),
             "bordas": data["store"].get("bordas", []),
             "logo": data["store"].get("logo") or "",   # final do envio do pedido
+            "order_options": data["store"].get("order_options"),
         },
     })
 
@@ -1393,7 +1433,9 @@ def cart_check():
             continue
         key = str(entry.get("key") or "")[:200]
         priced = price_line(entry, data)
-        if priced["price"] is not None:
+        if _uses_disabled_category(entry, data):
+            lines.append({"key": key, "status": "invalid"})
+        elif priced["price"] is not None:
             lines.append({"key": key, "status": "ok", "unit_price": priced["price"]})
         elif priced["hard"]:
             lines.append({"key": key, "status": "invalid"})
@@ -1516,6 +1558,8 @@ def _create_order(body, staff=None):
         #   uma linha que o servidor não consegue calcular é RECUSADA (antes
         #   passava com o preço do navegador, o que anulava a proteção).
         name = str(entry.get("name") or "")[:200]
+        if _uses_disabled_category(entry, data):
+            return jsonify({"ok": False, "error": f'"{name[:80]}" não está à venda agora. Remova do carrinho.'}), 409
         priced = price_line(entry, data)
         if priced["price"] is None:
             n_unsure += 1
@@ -1593,6 +1637,13 @@ def _create_order(body, staff=None):
     if staff:
         delivery_type = staff["delivery_type"]
         address = staff.get("address", "")
+
+    if not staff:
+        options = store.get("order_options", {})
+        if delivery_type == "Entrega (delivery)" and not options.get("delivery", True):
+            return jsonify({"ok": False, "error": "As entregas estão desativadas agora."}), 403
+        if delivery_type != "Entrega (delivery)" and not options.get("pickup", True):
+            return jsonify({"ok": False, "error": "As retiradas estão desativadas agora."}), 403
 
     # Taxa de entrega: o servidor confere de novo se o endereço cita uma zona
     # com taxa fixa. Não aceitamos o valor vindo do navegador, senão qualquer
@@ -2661,6 +2712,18 @@ def set_store_status():
     store = db.load_data(include_sales=False)["store"]
     sync_store_session_now(store, force=True)
     return jsonify({"ok": True, "force_status": value, "open": is_open_now(store)})
+
+
+@app.route("/api/admin/loja/opcoes", methods=["POST"])
+@require_admin
+def set_order_options():
+    """Liga/desliga entrega, retirada ou uma categoria do cardápio, na hora."""
+    body = request.get_json(silent=True) or {}
+    key = body.get("key")
+    enabled = body.get("enabled")
+    if not isinstance(key, str) or not 1 <= len(key) <= 60 or not isinstance(enabled, bool):
+        return jsonify({"ok": False, "error": "Opção inválida."}), 400
+    return jsonify({"ok": True, "order_options": db.set_order_option(key, enabled)})
 
 
 @app.route("/api/admin/print-token/regenerate", methods=["POST"])

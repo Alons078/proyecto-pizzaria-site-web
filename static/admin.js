@@ -161,6 +161,7 @@ function fillForm(data) {
   setImagePreview("store-logo-preview", store.logo);
   setImagePreview("post-image-preview", today_post.image);
   setStatusButton(store.force_status);
+  renderOrderOptions();
   document.getElementById("post-title").value = today_post.title;
   document.getElementById("post-text").value = today_post.text;
   fillPromoList(data.promotions, items);
@@ -1924,6 +1925,41 @@ function removePromo(id) {
   if (!promo || !window.confirm(`Excluir a promoção "${promo.name}"?`)) return;
   currentData.promotions = currentData.promotions.filter((p) => String(p.id) !== String(id));
   fillForm(currentData);
+}
+
+/* Entrega, retirada e categorias: grava na hora. */
+function renderOrderOptions() {
+  const box = document.getElementById("order-options");
+  if (!box) return;
+  const options = currentData.store.order_options || { delivery: true, pickup: true, off: [] };
+  const rows = [
+    ["delivery", "Entregas", options.delivery],
+    ["pickup", "Retiradas", options.pickup],
+    ...[["pizza", "Pizzas"], ["salgado", "Salgados"], ["bebida", "Bebidas"],
+      ...(currentData.sections || []).map((s) => [s.category, s.name])]
+      .map(([key, label]) => [key, label, !options.off.includes(key)]),
+  ];
+  box.innerHTML = rows.map(([key, label, on]) => `
+    <label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;">
+      <span>${escapeHTML(label)} <small>${on ? "ativado" : "desativado"}</small></span>
+      <input type="checkbox" data-key="${escapeHTML(key)}"${on ? " checked" : ""} style="width:22px;height:22px;flex:none;">
+    </label>`).join("");
+  box.querySelectorAll("input").forEach((input) => input.addEventListener("change", async () => {
+    input.disabled = true;
+    try {
+      const res = await fetch("/api/admin/loja/opcoes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: input.dataset.key, enabled: input.checked }),
+      });
+      if (!res.ok) throw new Error();
+      currentData.store.order_options = (await res.json()).order_options;
+      showToast("Atualizado no site");
+    } catch (_) {
+      showToast("Não foi possível mudar essa opção");
+    }
+    renderOrderOptions();
+  }));
 }
 
 /* Status da loja: grava na hora (sem "Salvar"). */

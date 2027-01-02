@@ -25,7 +25,8 @@ function escapeHTML(value) {
 }
 
 function render(data) {
-  const { store, today_post, items } = data;
+  const { store, today_post } = data;
+  let { items } = data;
 
   if (store.logo) {
     const headerLogo = document.getElementById("brand-logo");
@@ -57,10 +58,25 @@ function render(data) {
     postImage.innerHTML = `<span>espaço para foto do dia</span>`;
   }
 
+  const options = store.order_options || { off: [] };
+  items = items.filter((i) => !options.off.includes(i.category));
+  const promotions = (data.promotions || []).filter(
+    (p) => !(p.slots || []).some((s) => options.off.includes(s.category)));
+  ["pizza", "salgado", "bebida"].forEach((category) => {
+    const hidden = options.off.includes(category);
+    const section = document.getElementById(`${category}s-section`);
+    const link = document.querySelector(`#cat-nav a[href="#${category}s-section"]`);
+    if (section) section.style.display = hidden ? "none" : "";
+    if (link) link.style.display = hidden ? "none" : "";
+  });
+
+  const heroCta = document.getElementById("hero-cta");
+  if (heroCta && options.off.includes("pizza")) heroCta.href = "#cat-nav";
+
   fillInfoBar(store);
-  fillPromoBanner(data.promotions || []);
+  fillPromoBanner(promotions);
   fillMaisPedidos(items, data.pizza_sizes || []);
-  fillPromotions(data.promotions || [], items);
+  fillPromotions(promotions, items);
   fillGrid("pizzas-grid", items.filter((i) => i.category === "pizza"), data.pizza_sizes || []);
   // Salgados e bebidas usam cartões compactos: cabem mais na tela sem rolar tanto.
   fillGrid("salgados-grid", items.filter((i) => i.category === "salgado"), undefined, true);
@@ -107,7 +123,7 @@ function fillInfoBar(store) {
   const minOrderEl = document.getElementById("info-min-order");
   const addressEl = document.getElementById("info-address");
   if (deliveryEl) {
-    deliveryEl.innerHTML = store.delivery_time
+    deliveryEl.innerHTML = store.delivery_time && store.order_options?.delivery !== false
       ? `Entrega <strong>${escapeHTML(store.delivery_time)}</strong>`
       : "";
   }

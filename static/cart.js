@@ -388,6 +388,16 @@ async function cartFetchDeliveryQuote(address) {
  * "manual" (endereço não achado, fora da área, sem internet...) NÃO bloqueia
  * o pedido: a taxa vai como "a combinar" e a pizzaria confirma pelo WhatsApp.
  */
+/* Tira do seletor as formas de entrega desativadas pelo admin. */
+function cartApplyOrderModes(select, options) {
+  if (!select || !options) return;
+  [...select.options].forEach((option) => {
+    const isDelivery = option.value === CART_DELIVERY_VALUE;
+    if (isDelivery ? options.delivery === false : options.pickup === false) option.remove();
+  });
+  if (!select.options.length) select.add(new Option("Pedidos pelo site pausados", ""));
+}
+
 function cartAttachDeliveryFee({ deliverySelect, addressInput, mount, onChange }) {
   let quote = null;
   let busy = false;

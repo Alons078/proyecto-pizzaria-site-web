@@ -275,6 +275,7 @@ function renderPromotion(promo, items) {
   document.getElementById("buy-now-btn").addEventListener("click", goToCartToPay);
 
   const deliverySelect = document.getElementById("buy-now-delivery");
+  cartApplyOrderModes(deliverySelect, storeInfo.order_options);
   const addressField = document.getElementById("buy-now-address-field");
   const toggleAddressField = () => {
     addressField.style.display = deliverySelect.value === "Entrega (delivery)" ? "block" : "none";
